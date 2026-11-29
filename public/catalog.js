@@ -3,8 +3,14 @@
 // 모든 제품·업체·회수 사례는 가상이다. 실제 식품 판단에 사용할 수 없다.
 
 export const DATA_DATE = '2026-11-01';
-// 식품 알레르기 표시 의무 19개 항목(PRD 기준). 이 밖의 항목은 '대조 불가'로 표시한다.
-export const ALLERGENS = ['난류','우유','메밀','땅콩','대두','밀','고등어','게','새우','돼지고기','복숭아','토마토','아황산류','호두','닭고기','쇠고기','오징어','조개류','잣'];
+// 어푸가 관리하는 알레르기 26종: 현행 표시 의무 22종 + 2028-01-01 의무 표시 예정 4종(참깨·들깨·아몬드·캐슈너트).
+// 화면에서는 구분 없이 한 목록으로 보여 준다. 이 밖의 항목은 '직접 등록'이며 자동 대조하지 않는다.
+export const ALLERGENS_MANDATORY = ['난류','우유','메밀','땅콩','대두','밀','고등어','게','새우','돼지고기','복숭아','토마토','아황산류','호두','닭고기','쇠고기','오징어','조개류','굴','전복','홍합','잣'];
+export const ALLERGENS_UPCOMING = ['참깨','들깨','아몬드','캐슈너트'];
+export const ALLERGENS = [...ALLERGENS_MANDATORY, ...ALLERGENS_UPCOMING];
+
+/** 프로필 화면의 선택 개수 안내. 직접 등록 항목도 센다. */
+export const selectedSummary = (n) => n > 0 ? `선택한 알레르기: ${n}종` : '선택한 항목이 없습니다.';
 export const CATEGORIES = ['이유식','유아식','간식','음료','유제품'];
 export const ICONS = {이유식:'🥣',유아식:'🍚',간식:'🍘',음료:'🧃',유제품:'🥛'};
 
@@ -36,11 +42,11 @@ export const productById = id => PRODUCTS.find(p => p.id === id);
 export const recallOf = pid => RECALLS.find(r => r.pid === pid);
 
 export const STATUS = {
- match:{label:'일치 성분 있음',cls:'s-match',rank:5},
- may:{label:'혼입 가능성 표시 있음',cls:'s-may',rank:4},
- info:{label:'정보 부족',cls:'s-info',rank:3},
- na:{label:'대조 불가',cls:'s-na',rank:2},
- none:{label:'일치 성분 없음',cls:'s-none',rank:1},
+ match:{label:'알레르기 성분 함유',cls:'s-match',rank:5},
+ may:{label:'혼입 주의',cls:'s-may',rank:4},
+ info:{label:'확인 필요',cls:'s-info',rank:3},
+ na:{label:'확인 필요 · 직접 등록 항목',cls:'s-na',rank:2},
+ none:{label:'등록 성분 확인되지 않음',cls:'s-none',rank:1},
  recall:{label:'회수·판매중지 해당',cls:'s-recall',rank:6},
  unreg:{label:'미등록',cls:'s-unreg',rank:0},
  nokid:{label:'자녀 미등록 · 대조 안 함',cls:'s-info',rank:0}
@@ -49,13 +55,13 @@ export const STATUS = {
 /** 한 자녀 기준으로 제품 표시를 대조한다. 정보가 없으면 '없음'이 아니라 '정보 부족'이다. */
 export function compareChild(product, child) {
  const custom = child.custom || [];
- if (product.label !== 'provided') return {key:'info',text:'제품의 알레르기 표시 정보가 충분히 확보되지 않았습니다. 포장지 표시를 직접 확인해 주세요.'};
+ if (product.label !== 'provided') return {key:'info',text:'제품의 알레르기 관련 정보가 충분하지 않습니다. 정보가 없다는 것은 안전하다는 뜻이 아니니 포장지 표시를 직접 확인해 주세요.'};
  const hit = product.contains.filter(a => child.allergens.includes(a));
- if (hit.length) return {key:'match',hit,text:`${hit.join(', ')} — 등록한 알레르기 항목과 같은 성분이 표시되어 있어요.`};
+ if (hit.length) return {key:'match',hit,text:`${hit.join(', ')} — 등록한 알레르기 항목과 같은 성분이 제품 정보에서 확인돼요.`};
  const may = product.may.filter(a => child.allergens.includes(a));
- if (may.length) return {key:'may',hit:may,text:`${may.join(', ')} — 혼입 가능성(같은 제조시설 등) 표시가 있어요.`};
- if (custom.length) return {key:'na',text:`${custom.join(', ')}은(는) 표시 의무 19개 항목 밖이라 대조할 수 없어요. 원재료명을 직접 확인해 주세요.`};
- return {key:'none',text:'등록한 알레르기 항목과 일치하는 표시를 찾지 못했어요. 안전을 뜻하지 않으니 포장지를 확인해 주세요.'};
+ if (may.length) return {key:'may',hit:may,text:`${may.join(', ')} — 혼입 가능성(같은 제조시설 등) 표시가 있어 주의가 필요해요.`};
+ if (custom.length) return {key:'na',text:`${custom.join(', ')}은(는) 어푸가 관리하는 26종 밖의 직접 등록 항목이라 자동 대조하지 못했어요. 원재료명을 직접 확인해 주세요.`};
+ return {key:'none',text:'제공된 정보에서 등록한 성분이 확인되지 않았어요. 알레르기 정보가 없는 것은 안전하다는 뜻이 아니니 포장지를 확인해 주세요.'};
 }
 
 /** 등록한 모든 자녀 중 가장 주의가 필요한 상태. 회수가 있으면 회수가 우선이다. */
