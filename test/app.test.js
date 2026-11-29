@@ -2,7 +2,7 @@ import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createApp, assets} from '../src/server.js';
-import {PRODUCTS, compareChild, overallStatus, alternativesFor, parseLookup, searchProducts, productById} from '../public/catalog.js';
+import {PRODUCTS, STATUS, ALLERGENS, compareChild, overallStatus, alternativesFor, parseLookup, searchProducts, productById} from '../public/catalog.js';
 
 let server,base;
 before(async()=>{server=createApp();await new Promise(r=>server.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${server.address().port}`;});
@@ -40,6 +40,25 @@ test('자녀 대조: 함유 > 혼입 가능성 > 대조 불가 > 일치 없음, 
  assert.equal(compareChild(p02, kid([], ['키위'])).key, 'na');
  assert.equal(compareChild(p02, kid(['땅콩'])).key, 'none');
  assert.equal(compareChild(productById('p06'), kid(['우유'])).key, 'info');
+});
+
+test('결과 표시 이름: 함유·혼입 주의·확인 필요·등록 성분 확인되지 않음, 안전이라고 쓰지 않는다', () => {
+ assert.equal(STATUS.match.label, '알레르기 성분 함유');
+ assert.equal(STATUS.may.label, '혼입 주의');
+ assert.equal(STATUS.info.label, '확인 필요');
+ assert.equal(STATUS.none.label, '등록 성분 확인되지 않음');
+ for (const s of Object.values(STATUS)) assert.doesNotMatch(s.label, /안전/);
+ assert.match(compareChild(productById('p02'), kid(['땅콩'])).text, /안전하다는 뜻이 아니/);
+ assert.match(compareChild(productById('p06'), kid(['우유'])).text, /안전하다는 뜻이 아니/);
+});
+
+test('26종 항목 모두 자녀 대조에 쓸 수 있다(제품에 표시된 항목은 함유로 잡힌다)', () => {
+ assert.equal(ALLERGENS.length, 26);
+ for (const a of ALLERGENS) {
+  const p = {label: 'provided', contains: [a], may: []};
+  assert.equal(compareChild(p, kid([a])).key, 'match', a);
+  assert.equal(compareChild({...p, contains: [], may: [a]}, kid([a])).key, 'may', a);
+ }
 });
 
 test('종합 상태: 회수 우선, 자녀가 없으면 일치 없음으로 보이지 않는다', () => {

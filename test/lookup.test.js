@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {authorizationHeader, signedDate, parseSearchResponse, CoupangPartnersClient, COUPANG_SEARCH_PATH} from '../src/providers/coupang-partners.js';
 import {parseC002, MfdsMaterialsClient} from '../src/providers/mfds-materials.js';
-import {findAllergenMentions, findCompositeIngredients, productSearchTerm} from '../public/allergen-keywords.js';
+import {findAllergenMentions, findCompositeIngredients, productSearchTerm, ALLERGEN_KEYWORDS} from '../public/allergen-keywords.js';
+import {ALLERGENS, ALLERGENS_MANDATORY, ALLERGENS_UPCOMING, selectedSummary} from '../public/catalog.js';
 import {readFileSync} from 'node:fs';
 import {createApp} from '../src/server.js';
 
@@ -57,7 +58,7 @@ test('식품안전나라 클라이언트: 제품명 인코딩, 실패 시 인증
  await assert.rejects(bad.searchByName('a'), e => !e.message.includes('KEY123'));
 });
 
-test('원재료 단어 찾기: 표현 매핑, 오탐 예외, 19개 밖 항목', () => {
+test('원재료 단어 찾기: 표현 매핑, 오탐 예외, 26종 밖 직접 등록 항목', () => {
  const raw = '쌀(국산), 탈지분유, 대두레시틴, 강낭콩, 밀가루(밀:미국산), 키위퓨레, 게르마늄수';
  const hits = findAllergenMentions(raw, ['우유', '대두', '밀', '게'], ['키위']);
  assert.deepEqual([...new Set(hits.map(h => h.allergen))], ['우유', '대두', '밀', '키위']);
@@ -162,4 +163,32 @@ test('호출 제한: 구간이 지나면 다시 허용, 전체 한도도 적용'
  assert.equal(check('a').ok, true); assert.equal(check('a').ok, false);
  assert.equal(check('b').ok, true); assert.equal(check('c').ok, false);
  t = 1000; assert.equal(check('a').ok, true);
+});
+
+test('알레르기 26종: 현행 22종 + 2028 예정 4종이 모두 선택·검색 가능하다', () => {
+ assert.equal(ALLERGENS.length, 26);
+ assert.equal(new Set(ALLERGENS).size, 26);
+ assert.equal(ALLERGENS_MANDATORY.length, 22);
+ assert.deepEqual(ALLERGENS_UPCOMING, ['참깨', '들깨', '아몬드', '캐슈너트']);
+ assert.deepEqual(Object.keys(ALLERGEN_KEYWORDS).sort(), [...ALLERGENS].sort());
+ const sample = {
+  난류: '계란', 우유: '탈지분유', 메밀: '메밀가루', 땅콩: '땅콩버터', 대두: '대두레시틴', 밀: '밀가루', 고등어: '고등어살', 게: '꽃게',
+  새우: '건새우', 돼지고기: '돼지고기', 복숭아: '복숭아농축액', 토마토: '토마토퓨레', 아황산류: '이산화황', 호두: '호두분태', 닭고기: '닭고기',
+  쇠고기: '쇠고기', 오징어: '오징어', 조개류: '바지락', 굴: '굴추출물', 전복: '전복', 홍합: '홍합', 잣: '잣',
+  참깨: '참깨', 들깨: '들깨', 아몬드: '아몬드분말', 캐슈너트: '캐슈넛'
+ };
+ for (const a of ALLERGENS) {
+  assert.ok(sample[a], a);
+  assert.ok(findAllergenMentions(sample[a], [a]).some(h => h.allergen === a), `${a} ← ${sample[a]}`);
+  assert.deepEqual(findAllergenMentions('쌀, 정제수', [a]), [], a);
+ }
+ assert.ok(findAllergenMentions('Almond, cashew nut, sesame oil', ['아몬드', '캐슈너트', '참깨']).length === 3);
+ assert.deepEqual(findAllergenMentions('들깨가루', ['참깨']), []);
+ assert.ok(findAllergenMentions('깨소금', ['참깨']).length === 1);
+ assert.ok(findAllergenMentions('들기름', ['들깨']).length === 1);
+});
+
+test('프로필 선택 개수 안내와 빈 상태 문구', () => {
+ assert.equal(selectedSummary(0), '선택한 항목이 없습니다.');
+ assert.equal(selectedSummary(3), '선택한 알레르기: 3종');
 });
