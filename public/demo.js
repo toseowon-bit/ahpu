@@ -3,7 +3,7 @@
 
 import {findAllergenMentions, findCompositeIngredients} from './allergen-keywords.js';
 import {own, parseHash} from './route.js';
-import {DATA_DATE, ALLERGENS, CATEGORIES, ICONS, PRODUCTS, BUNDLES, productById, recallOf, STATUS, compareChild, overallStatus, alternativesFor} from './catalog.js';
+import {DATA_DATE, ALLERGENS, selectedSummary, CATEGORIES, ICONS, PRODUCTS, BUNDLES, productById, recallOf, STATUS, compareChild, overallStatus, alternativesFor} from './catalog.js';
 
 const STORE_KEY = 'ahpu-demo-v1';
 const PROBLEM_TYPES = ['표시와 다른 성분','알레르기 유발 성분 혼입 의심','이물 발견','기타 표시 오류'];
@@ -92,8 +92,8 @@ screens.onboarding = () => `<div class="onboard card">${seal()}<h1>사용 전 �
  <button class="btn block">동의하고 자녀 등록하기</button></form>
  <p class="hint">빠르게 둘러보려면 <button class="link" data-act="sample">예시 자녀 2명으로 시작</button>할 수 있어요.</p></div>`;
 
-const allergenFields = (c={allergens:[],custom:[]}) => `<fieldset class="fieldset"><label>진단받은 알레르기 항목 (표시 의무 19개)</label><div class="allergen-grid">${ALLERGENS.map(a=>`<label><input type="checkbox" name="allergens" value="${a}" ${c.allergens.includes(a)?'checked':''}>${a}</label>`).join('')}</div></fieldset>
- <label for="custom">그 밖의 알레르기 (쉼표로 구분, 선택)</label><input type="text" id="custom" name="custom" maxlength="60" value="${esc((c.custom||[]).join(', '))}" placeholder="예: 키위, 바나나"><p class="hint">19개 밖 항목은 제품 표시와 자동 대조할 수 없어 ‘대조 불가’로 안내됩니다.</p>`;
+const allergenFields = (c={allergens:[],custom:[]}) => `<fieldset class="fieldset"><label>진단받은 알레르기 항목 (26종)</label><div class="allergen-grid">${ALLERGENS.map(a=>`<label><input type="checkbox" name="allergens" value="${a}" ${c.allergens.includes(a)?'checked':''}>${a}</label>`).join('')}</div></fieldset>
+ <label for="custom">기타 알레르기 직접 등록 (쉼표로 구분, 선택)</label><input type="text" id="custom" name="custom" maxlength="60" value="${esc((c.custom||[]).join(', '))}" placeholder="예: 키위, 바나나"><p class="hint" role="status" data-selected-summary>${selectedSummary(c.allergens.length+(c.custom||[]).length)}</p><p class="hint">26종 밖에서 직접 등록한 항목은 자동 대조할 수 없어 ‘확인 필요’로 안내됩니다. 입력한 내용은 이 기기에만 저장돼요.</p>`;
 const ageSelect = v => `<select name="age" id="age">${[0,1,2,3,4,5,6].map(a=>`<option value="${a}" ${+v===a?'selected':''}>만 ${a}세</option>`).join('')}</select>`;
 
 screens['profile-new'] = () => {
@@ -133,7 +133,7 @@ screens.search = (_, params) => {
  return `<div class="page"><div class="crumb"><a href="#/home">홈</a> › 제품 검색</div><h1>제품명 검색</h1><p class="lead">${params.get('fail')?'<strong>공유한 링크와 일치하는 제품을 찾지 못했어요.</strong> 제품명으로 검색해 보세요. ':''}제품명이나 제조사를 입력하세요.</p>
  <form data-form="search" class="searchbox"><input type="search" name="q" value="${esc(q)}" maxlength="100" placeholder="예: 쌀과자, 햇살" aria-label="제품명 검색"><input type="hidden" name="cat" value="${esc(cat)}"><button class="btn">검색</button></form>
  <div class="chips mt">${['',...CATEGORIES].map(c=>`<a class="chip ${c===cat?'on':''}" href="${qs(c)}">${c||'전체'}</a>`).join('')}</div>
- ${items.length?`<div class="card table-wrap"><table><thead><tr><th>제품명</th><th>제조사</th><th>표시 알레르기</th><th>우리 아이 기준</th><th></th></tr></thead><tbody>${items.map(p=>`<tr><td><strong>${esc(p.name)}</strong><div class="meta">${p.category} · ${p.stage}개월+</div></td><td>${esc(p.maker)}</td><td>${p.label==='provided'?esc(p.contains.join(', ')||'—'):'정보 부족'}</td><td>${badge(overall(p.id))}</td><td class="right"><a class="btn sm ghost nowrap" href="#/result/${p.id}">대조 결과</a></td></tr>`).join('')}</tbody></table></div>`
+ ${items.length?`<div class="card table-wrap"><table><thead><tr><th>제품명</th><th>제조사</th><th>표시 알레르기</th><th>우리 아이 기준</th><th></th></tr></thead><tbody>${items.map(p=>`<tr><td><strong>${esc(p.name)}</strong><div class="meta">${p.category} · ${p.stage}개월+</div></td><td>${esc(p.maker)}</td><td>${p.label==='provided'?esc(p.contains.join(', ')||'—'):'확인 필요'}</td><td>${badge(overall(p.id))}</td><td class="right"><a class="btn sm ghost nowrap" href="#/result/${p.id}">대조 결과</a></td></tr>`).join('')}</tbody></table></div>`
  :`<div class="card empty">${seal()}<h3>검색 결과가 없어요</h3><p>어푸 제품 데이터에 아직 없는 제품일 수 있어요.</p><a class="btn" href="#/unregistered?name=${encodeURIComponent(q)}">미등록 제품 안내</a></div>`}
  <p class="hint">미등록 제품은 대조할 수 없어요. 포장지의 알레르기 표시를 직접 확인하세요. 데이터 기준일 ${DATA_DATE}.</p></div>`;
 };
@@ -194,10 +194,10 @@ screens.result = pid => {
  <div class="row"><button class="btn ghost sm" data-act="fav" data-pid="${p.id}">${isFav(p.id)?'★ 관심 제품 해제':'☆ 관심 제품 저장'}</button><button class="btn ghost sm" data-act="report" data-name="${esc(p.name)}">오류 신고</button></div></div>
  ${rc?`<div class="recall-banner" role="alert"><span class="badge s-recall">${STATUS.recall.label}</span><h3 class="mt">${esc(rc.type)} 정보가 있어요</h3><p class="mb0">${esc(rc.title)} · 대상: ${esc(rc.lot)} · ${rc.date}</p><p class="small mb0">제품명·제조일자·소비기한이 회수 대상과 같은지 확인해 주세요.</p></div>`:''}
  <section class="card"><h2>자녀별 대조 요약</h2><div class="status-list">${rows.length?rows.map(({c,r})=>`<div class="child-card st-${r.key}"><div class="avatar">${esc(c.alias[0])}</div><div><div class="row"><strong>${esc(c.alias)}</strong><span class="meta">${ageText(c)}</span>${badge(r.key)}</div><p class="small mb0">${esc(r.text)}</p></div></div>`).join(''):`<p class="muted">등록된 자녀가 없어 대조할 수 없어요. <a href="#/profile-new">자녀 등록</a></p>`}</div></section>
- <section class="card"><h2>식품 표시 성분 확인</h2>${p.label!=='provided'?'<p class="muted">이 제품은 알레르기 표시 정보가 부족해 성분 대조를 하지 않았어요. 추정하지 않습니다.</p>':allLabeled.length?`<div class="table-wrap"><table><thead><tr><th>성분</th><th>표시 형태</th><th>해당 자녀</th></tr></thead><tbody>${allLabeled.map(([a,f])=>{const who=S.children.filter(c=>c.allergens.includes(a)).map(c=>c.alias);return `<tr><td><strong>${a}</strong></td><td>${f}</td><td>${who.length?`<span class="badge ${f==='함유'?'s-match':'s-may'}">${esc(who.join(', '))}</span>`:'<span class="muted">—</span>'}</td></tr>`;}).join('')}</tbody></table></div>`:'<p class="muted">표시 의무 19개 항목 중 표시된 알레르기 유발 성분이 없어요.</p>'}
+ <section class="card"><h2>식품 표시 성분 확인</h2>${p.label!=='provided'?'<p class="muted">이 제품은 알레르기 표시 정보가 부족해 성분 대조를 하지 않았어요. 추정하지 않습니다.</p>':allLabeled.length?`<div class="table-wrap"><table><thead><tr><th>성분</th><th>표시 형태</th><th>해당 자녀</th></tr></thead><tbody>${allLabeled.map(([a,f])=>{const who=S.children.filter(c=>c.allergens.includes(a)).map(c=>c.alias);return `<tr><td><strong>${a}</strong></td><td>${f}</td><td>${who.length?`<span class="badge ${f==='함유'?'s-match':'s-may'}">${esc(who.join(', '))}</span>`:'<span class="muted">—</span>'}</td></tr>`;}).join('')}</tbody></table></div>`:'<p class="muted">어푸가 관리하는 26종 중 제품 정보에서 확인된 성분이 없어요. 정보가 없다는 것이 안전을 뜻하지는 않아요.</p>'}
  <p class="hint">출처: 쿠팡 상세페이지 자동 수집 + 공공 데이터 이중 확인(가상) · 1차 확인 ${p.checked[0]} · 재확인 ${p.checked[1]} · 데이터 기준일 ${DATA_DATE}</p></section>
  <section class="card"><h2>공공 안전정보</h2>${rc?`<div class="table-wrap"><table><thead><tr><th>공고명</th><th>기관</th><th>고시일</th><th>구분</th></tr></thead><tbody><tr><td>${esc(rc.title)}</td><td>${esc(rc.agency)}</td><td>${rc.date}</td><td>${badge('recall')}</td></tr></tbody></table></div>`:'<p class="mb0">데이터 기준일 현재 이 제품과 연결된 회수·판매중지 정보가 없어요.</p><p class="hint">정보가 없다는 것이 안전을 뜻하지 않습니다.</p>'}<p class="hint">식품안전나라 회수·판매중지 Open API 연계 예정 · 데모는 가상 사례입니다.</p></section>
- <section class="card soft"><h2>다시 확인할 항목</h2><ul class="mb0"><li>받은 제품 포장지의 원재료명·알레르기 표시와 혼입 가능성 문구를 직접 확인하세요.</li><li>온라인 정보와 실제 포장이 다를 수 있어요. 제조일자·소비기한을 확인하세요.</li>${rows.some(x=>x.r.key==='na')?'<li>표시 의무 밖 알레르기 항목은 원재료명을 직접 읽어 확인하세요.</li>':''}<li>섭취 가능 여부는 자녀 주치의와 상의하세요.</li></ul></section>
+ <section class="card soft"><h2>다시 확인할 항목</h2><ul class="mb0"><li>받은 제품 포장지의 원재료명·알레르기 표시와 혼입 가능성 문구를 직접 확인하세요.</li><li>온라인 정보와 실제 포장이 다를 수 있어요. 제조일자·소비기한을 확인하세요.</li>${rows.some(x=>x.r.key==='na')?'<li>직접 등록한 알레르기 항목은 원재료명을 직접 읽어 확인하세요.</li>':''}<li>섭취 가능 여부는 자녀 주치의와 상의하세요.</li></ul></section>
  ${pricePanel(p.id)}
  <div class="grid2"><section class="card"><h2>구매하기</h2><button class="btn block" disabled>가상 제품 · 구매 링크 미연동</button>${commission}${anyHit?`<a class="btn ghost block mt" href="#/alternatives/${p.id}">다시 확인해 볼 대안 제품 ${alts.length}개</a>`:''}</section>
  <section class="card"><h2>이 제품에 문제가 있었나요?</h2><p class="small muted">같은 문제를 겪은 보호자와 함께 제조업체에 의견을 전달할 수 있어요. <span class="badge s-info">프리미엄</span></p><a class="btn ghost block" href="#/complain/${p.id}">공동 항의하기</a></section></div>
@@ -207,10 +207,10 @@ screens.result = pid => {
 screens.alternatives = pid => {
  const p = productById(pid); if (!p) return screens.unregistered(null,new URLSearchParams());
  const alts = alternatives(p);
- // 19개 밖 알레르기(예: 키위)는 가상 제품 표시와 대조할 수 없으므로 '일치 성분 없음'이라고 하지 않는다.
+ // 26종 밖 직접 등록 알레르기(예: 키위)는 가상 제품 표시와 대조할 수 없으므로 '등록 성분 확인되지 않음'이라고 하지 않는다.
  const customs = [...new Set(S.children.flatMap(c => c.custom || []))];
  const altBadge = customs.length ? badge('na') : badge('none');
- const customNote = customs.length ? `<div class="card soft small">${esc(customs.join(', '))}은(는) 표시 의무 19개 밖이라 대안 제품과 대조하지 못했어요. 원재료명을 직접 확인하세요.</div>` : '';
+ const customNote = customs.length ? `<div class="card soft small">${esc(customs.join(', '))}은(는) 26종 밖의 직접 등록 항목이라 대안 제품과 대조하지 못했어요. 원재료명을 직접 확인하세요.</div>` : '';
  return `<div class="page"><div class="crumb"><a href="#/result/${p.id}">대조 결과</a> › 대안 제품</div><h1>다시 확인해 볼 대안 제품</h1>
  <p class="lead">‘${esc(p.name)}’과 같은 종류(${p.category}) 중, <strong>등록된 모든 자녀</strong> 기준으로 일치·혼입 가능성 표시가 확인되지 않고 회수·판매중지에 해당하지 않는 제품을 월령 단계가 가까운 순으로 보여줍니다.</p>
  <div class="card warn small">이 목록은 적합성이나 안전을 보증하지 않습니다. 구매 전·섭취 전 포장지 표시를 직접 확인하세요.</div>${customNote}
@@ -224,7 +224,7 @@ screens.profiles = () => `<div class="page"><h1>자녀 프로필 관리</h1><p c
 
 screens.favorites = (_, params) => {
  const f = params.get('f') || '';
- const filters = [['','전체'],['match','일치 성분 있음'],['may','혼입 가능성'],['info','정보 부족'],['na','대조 불가'],['recall','회수·판매중지'],['none','일치 성분 없음']];
+ const filters = [['','전체'],['match','알레르기 성분 함유'],['may','혼입 주의'],['info','확인 필요'],['na','직접 등록 항목'],['recall','회수·판매중지'],['none','등록 성분 확인되지 않음']];
  const items = S.favorites.filter(x => !f || overall(x.pid)===f);
  return `<div class="page"><h1>관심 제품 목록</h1><p class="lead">자주 사는 제품을 저장해 두고 최신 기준으로 다시 확인하세요.</p>
  <div class="chips">${filters.map(([k,l])=>`<a class="chip ${k===f?'on':''}" href="#/favorites${k?'?f='+k:''}">${l}</a>`).join('')}</div>
@@ -421,7 +421,7 @@ const loaders = {
   const data = await api('/api/materials/search?q=' + encodeURIComponent(it.name));
   LIVE.candidates.set(el.dataset.pid, data.items);
   const head = `<p class="small muted">검색어: ‘${esc(data.meta.searchTerm)}’ · 식품안전나라 품목제조보고(원재료) ${sourceBadge(data.meta.source)}</p>`;
-  if (!data.items.length) return head + `<div class="card soft mb0"><span class="badge s-info">정보 부족</span><p class="mt mb0">식품안전나라에서 같은 이름의 원재료 보고 자료를 찾지 못했어요. <strong>대조할 수 없으니</strong> 포장지의 원재료명과 알레르기 표시를 직접 확인해 주세요.</p></div>`;
+  if (!data.items.length) return head + `<div class="card soft mb0"><span class="badge s-info">확인 필요</span><p class="mt mb0">식품안전나라에서 같은 이름의 원재료 보고 자료를 찾지 못했어요. <strong>대조할 수 없으니</strong> 포장지의 원재료명과 알레르기 표시를 직접 확인해 주세요.</p></div>`;
   return head + `<ul class="list">${data.items.map((m, i) => `<li><div><strong>${esc(m.name)}</strong><div class="meta">${esc(m.maker || '제조사 정보 없음')} · ${esc(m.foodType || '유형 정보 없음')} · 품목제조번호 ${esc(m.reportNo || '—')} · 변경일 ${esc(m.changedAt || m.reportedAt || '—')}</div></div><button class="btn sm ghost" data-act="pick-material" data-pid="${esc(el.dataset.pid)}" data-i="${i}">이 제품이 맞아요</button></li>`).join('')}</ul>`;
  }
 };
@@ -593,6 +593,13 @@ document.addEventListener('click', e => {
  const act = el && own(actions, el.dataset.act);
  if (act) { if (el.tagName==='BUTTON' || el.tagName==='A') e.preventDefault(); act(el, e); }
 });
+const refreshSelectedSummary = e => {
+ const f = e.target.closest?.('form'); const out = f?.querySelector('[data-selected-summary]'); if (!out) return;
+ const custom = String(f.elements.custom?.value || '').split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 5).length;
+ out.textContent = selectedSummary(f.querySelectorAll('input[name="allergens"]:checked').length + custom);
+};
+document.addEventListener('input', refreshSelectedSummary);
+document.addEventListener('change', refreshSelectedSummary);
 document.addEventListener('submit', e => {
  const f = e.target.closest('form[data-form]'); if (!f) return;
  e.preventDefault();
