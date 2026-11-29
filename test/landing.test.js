@@ -73,3 +73,26 @@ test('vercel.json은 landing.ahpu.kr 루트를 정적 index.html보다 먼저 /l
   );
   assert.ok(cfg.rewrites.some((r) => r.source === '/landing' && r.destination === '/landing.html'));
 });
+
+test('앱(/)과 데모(/demo)는 랜딩과 같은 디자인 토큰·서체를 쓰고 Toss 표기가 없다', async () => {
+  const landingCss = readFileSync(new URL('../public/landing.css', import.meta.url), 'utf8');
+  for (const [page, cssFile] of [['/', 'styles.css'], ['/demo', 'demo.css']]) {
+    const r = await fetch(base + page);
+    assert.equal(r.status, 200, page);
+    const html = await r.text();
+    assert.doesNotMatch(html, /toss/i, page);
+    assert.match(html, new RegExp(`href="/${cssFile.replace('.', '\\.')}"`));
+    assert.match(html, /class="site-footer"/, `${page} 푸터`);
+    assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/);
+    assert.doesNotMatch(html, /<style|\sstyle=/);
+    const css = readFileSync(new URL(`../public/${cssFile}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /toss/i, cssFile);
+    assert.match(css, /--blue:#1f6bff/, `${cssFile} 포인트 색`);
+    for (const f of ['noto-sans-kr-400', 'noto-sans-kr-900', 'outfit-700', 'outfit-800']) {
+      assert.ok(css.includes(`/fonts/${f}.woff2`), `${cssFile} → ${f}`);
+      assert.ok(landingCss.includes(`/fonts/${f}.woff2`));
+    }
+    assert.doesNotMatch(css, /@import|url\((?!['"]?\/fonts\/|['"]?data:)/, `${cssFile}는 같은 출처 자산만 쓴다`);
+    assert.match(css, /prefers-reduced-motion:\s*reduce/, `${cssFile} 모션 감소`);
+  }
+});

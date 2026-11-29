@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>어푸 데모 · 자녀 기준 식품 알레르기 대조</title>
 <meta name="description" content="어푸 데모 버전 — 가상 제품과 가상 사례로 동작하는 화면 시연용 웹사이트입니다.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/noto-sans-kr-900.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/demo.css">
 <script type="module" src="/demo.js"></script>
 </head>
@@ -22,6 +24,13 @@
  <aside class="side" id="side" aria-label="화면 목록"></aside>
  <main id="main" tabindex="-1"></main>
 </div>
+<footer class="site-footer">
+ <div class="footer-inner">
+  <p class="footer-brand"><img src="/ahpu-mark.svg" alt="" width="22" height="22"><span>어푸</span><span class="footer-latin" lang="en">AHPU</span></p>
+  <p class="footer-meta">식품 알레르기·회수 정보 확인을 위한 보호자용 서비스 데모입니다. 가상 제품·가상 사례로 동작하며 실제 식품의 안전성이나 회수 여부를 판정하지 않습니다.</p>
+  <p class="footer-links"><a href="https://ahpu.kr/landing">서비스 소개</a><a href="https://ahpu.kr/">앱</a></p>
+ </div>
+</footer>
 <div id="modal-root"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 </body>

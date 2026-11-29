@@ -3,10 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#FAF9F4">
+<meta name="theme-color" content="#ffffff">
 <meta name="format-detection" content="telephone=no">
 <title>어푸 · 우리 아이 기준 식품 확인</title>
 <meta name="description" content="자녀의 알레르기 항목을 기준으로 식품 표시와 회수·판매중지 정보를 함께 확인하는 보호자용 앱입니다.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/noto-sans-kr-900.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
 <script type="module" src="/app.js"></script>
 </head>
@@ -28,6 +30,13 @@
 </header>
 <p class="data-note" role="note">현재 <strong>가상 제품·가상 회수 사례</strong>로 동작합니다. 실제 식품 판단에 사용하지 마세요.</p>
 <main id="main" tabindex="-1"></main>
+<footer class="site-footer">
+ <div class="footer-inner">
+  <p class="footer-brand"><img src="/ahpu-mark.svg" alt="" width="22" height="22"><span>어푸</span><span class="footer-latin" lang="en">AHPU</span></p>
+  <p class="footer-meta">식품 알레르기·회수 정보 확인을 위한 보호자용 서비스 미리보기입니다. 실제 식품의 안전성이나 회수 여부를 판정하지 않습니다.</p>
+  <p class="footer-links"><a href="/landing">서비스 소개</a><a href="/demo">데모</a></p>
+ </div>
+</footer>
 <nav class="tabbar" aria-label="하단 메뉴">
  <a href="#/home" data-tab="home"><svg aria-hidden="true"><use href="#i-home"/></svg><span>홈</span></a>
  <a href="#/search" data-tab="search"><svg aria-hidden="true"><use href="#i-search"/></svg><span>검색</span></a>
