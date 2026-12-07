@@ -144,3 +144,12 @@ test('Supabase delete: 필터를 쿼리로 보내고 필터 없는 삭제는 막
  assert.equal(calls[0].options.headers.Prefer, 'return=representation');
  await assert.rejects(() => db.delete('products', []), /필터가 필요/);
 });
+
+test('Supabase 새 secret 키(sb_secret_)는 apikey 헤더만 보낸다', async () => {
+ const {calls, fetchImpl} = recorder(() => ok());
+ const secret = 'sb_secret_0123456789abcdefghij';
+ const db = new SupabaseRest({url: 'https://demo.supabase.co', serviceRoleKey: secret, fetchImpl});
+ await db.upsert('products', [{source_record_id: '1'}]);
+ assert.equal(calls[0].options.headers.apikey, secret);
+ assert.equal('Authorization' in calls[0].options.headers, false);
+});

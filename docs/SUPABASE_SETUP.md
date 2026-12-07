@@ -51,7 +51,7 @@ supabase db push
 ```sh
 MFDS_API_KEY=발급받은_인증키
 SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=service_role_키
+SUPABASE_SERVICE_ROLE_KEY=secret_키(sb_secret_...) 또는 예전 service_role_키
 SUPABASE_ANON_KEY=anon_키            # 앱에서 직접 읽을 때만. 서버 적재에는 쓰지 않음
 ```
 
