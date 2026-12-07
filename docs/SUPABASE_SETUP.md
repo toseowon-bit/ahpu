@@ -27,7 +27,7 @@
 
 ## 2. 스키마 적용
 
-**SQL Editor**에 `supabase/migrations/001_initial_schema.sql`, 이어서 `002_product_subset.sql`, `003_service_role_grants.sql`, `004_public_read_products.sql` 내용을 차례로 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
+**SQL Editor**에 `supabase/migrations/001_initial_schema.sql`, 이어서 `002_product_subset.sql`, `003_service_role_grants.sql`, `004_public_read_products.sql`, `005_public_read_recalls.sql` 내용을 차례로 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
 
 ```sh
 supabase link --project-ref <project-ref>
@@ -68,7 +68,7 @@ SUPABASE_PUBLISHABLE_KEY=sb_publishable_...  # 앱 서버가 제품을 읽을 �
 
 확인: `https://<배포 주소>/api/status`의 `provider`가 `supabase`이고, `/api/products?q=쌀`에 실제 제품이 나오면 됩니다.
 
-화면에서 달라지는 것: 제품 검색과 제품 상세(`#/item/<id>`)가 실제 제품을 씁니다. 원재료명을 자녀 알레르기 항목과 단어 대조하고, HACCP 알레르기 표시는 **검증 전 원문**으로만 보여 줍니다(‘없음’ 원문도 안전하다는 뜻이 아니라고 표시). 회수·판매중지는 아직 실제 데이터와 연결하지 않았다고 알립니다. 관심 제품·최근 확인·회수 화면은 아직 가상 카탈로그 기준입니다.
+화면에서 달라지는 것: 제품 검색과 제품 상세(`#/item/<id>`)가 실제 제품을 씁니다. 원재료명을 자녀 알레르기 항목과 단어 대조하고, HACCP 알레르기 표시는 **검증 전 원문**으로만 보여 줍니다(‘없음’ 원문도 안전하다는 뜻이 아니라고 표시). 회수·판매중지는 [RECALLS.md](RECALLS.md) 절차(005 마이그레이션 + `npm run sync:recalls`)를 마치면 회수 화면과 제품 상세에 실제 공고로 나옵니다. 그 전에는 ‘아직 연결 전’으로 알립니다.
 
 ## 4-1. 정리된 제품 올리기 (권장)
 

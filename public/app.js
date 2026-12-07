@@ -1,6 +1,6 @@
 // 어푸 보호자 앱 — 자녀 알레르기 기준 식품 표시 대조 + 회수·판매중지 확인.
 // 서버에 Supabase 제품 데이터가 연결되어 있으면 검색·상세는 실제 제품(#/item/<id>)을 쓰고, 아니면 가상 카탈로그(catalog.js)로 동작한다.
-// 실제 제품 모드에서는 관심 제품·최근 확인도 실제 제품 id를 이 기기에 저장하고, 보여 줄 때 서버에서 최신 정보를 다시 불러온다. 회수 화면은 아직 가상 카탈로그 기준이다. 서버 전송 없음, 자녀 정보는 이 기기의 localStorage에만 저장(실패해도 동작).
+// 실제 제품 모드에서는 관심 제품·최근 확인도 실제 제품 id를 이 기기에 저장하고, 보여 줄 때 서버에서 최신 정보를 다시 불러온다. 회수 화면·제품 상세의 회수 정보는 Supabase에 적재된 식품안전나라 회수·판매중지(I0490) 공고를 보여 준다. 서버 전송 없음, 자녀 정보는 이 기기의 localStorage에만 저장(실패해도 동작).
 
 import {DATA_DATE, ALLERGENS, selectedSummary, CATEGORIES, ICONS, BUNDLES, RECALLS, productById, recallOf, STATUS,
  compareChild, overallStatus, alternativesFor, parseLookup, searchProducts} from './catalog.js';
@@ -96,7 +96,8 @@ screens.home = () => {
  <section class="card"><div class="between"><h2 class="mb0">최근 확인한 제품</h2>${favs.length ? `<a class="small" href="#/favorites">관심 제품 ${favs.length}개</a>` : ''}</div>
   ${recentHtml || '<p class="muted small mt mb0">아직 확인한 제품이 없어요. 위에서 제품명을 검색해 보세요.</p>'}</section>
  <section class="card soft"><div class="between"><h2 class="mb0">최근 회수·판매중지</h2><a class="small" href="#/recalls">전체 보기</a></div>
-  ${real ? '<p class="muted small mt mb0">회수·판매중지 공고는 회수 정보 화면에서 확인해 주세요.</p>' : `<ul class="plist mt">${RECALLS.slice(0,2).map(r => productItem(productById(r.pid), ` · ${r.type} ${r.date}`)).join('')}</ul>`}</section>
+  ${real ? '<div class="mt" data-load="db-recalls" data-limit="3" aria-live="polite"><p class="muted small mb0">불러오는 중…</p></div>'
+  : `<ul class="plist mt">${RECALLS.slice(0,2).map(r => productItem(productById(r.pid), ` · ${r.type} ${r.date}`)).join('')}</ul>`}</section>
  ${storageWarn()}${disclaimer(real ? '' : `데이터 기준일 ${DATA_DATE}.`)}</div>`;
 };
 
@@ -181,7 +182,10 @@ screens.favorites = (_, params) => {
  ${storageWarn()}${disclaimer()}</div>`;
 };
 
-screens.recalls = () => `<div class="page"><h1>회수·판매중지</h1><p class="lead">식품안전나라 공고를 바탕으로 한 목록이에요. 지금은 <strong>가상 사례</strong>만 보여요.</p>
+screens.recalls = () => CATALOG === 'supabase' ? `<div class="page"><h1>회수·판매중지</h1><p class="lead">식품안전나라에 올라온 <strong>회수·판매중지 공고</strong>예요. 최근 50건을 보여 드려요.</p>
+ <div data-load="db-recalls" data-limit="50" aria-live="polite"><p class="muted">불러오는 중…</p></div>
+ <p class="hint">목록에 없다는 것이 안전을 뜻하지 않아요. 원문은 <a href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener noreferrer">식품안전나라 ↗</a>에서 확인하세요.</p></div>`
+ : `<div class="page"><h1>회수·판매중지</h1><p class="lead">식품안전나라 공고를 바탕으로 한 목록이에요. 지금은 <strong>가상 사례</strong>만 보여요.</p>
  <ul class="plist">${RECALLS.map(r => { const p = productById(r.pid); return `<li><a class="pitem" href="#/product/${p.id}"><div class="thumb" aria-hidden="true">${ICONS[p.category]}</div><div class="body"><span class="badge s-recall">${esc(r.type)}</span><strong class="mt-xs">${esc(p.name)}</strong><div class="meta">${esc(p.maker)} · ${r.date}</div><div class="meta">대상: ${esc(r.lot)}</div></div><span class="chev" aria-hidden="true">›</span></a></li>`; }).join('')}</ul>
  <p class="hint">목록에 없다는 것이 안전을 뜻하지 않아요. 원문은 <a href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener noreferrer">식품안전나라 ↗</a>에서 확인하세요.</p></div>`;
 
@@ -301,16 +305,57 @@ loaders['db-product'] = async el => {
  const labelHtml = label.text
   ? `<p class="raw small">${esc(label.text)}</p><p class="hint mb0">HACCP 자료의 표시 원문이에요. <strong>어푸가 검증하지 않았어요.</strong>${label.kind === '없음' ? ' ‘없음’으로 적혀 있어도 혼입 가능성이나 표시 누락이 있을 수 있어 안전하다는 뜻이 아니에요.' : ''} 실제 포장지 표시를 확인하세요.</p>`
   : '<p class="muted mb0">이 제품은 알레르기 표시 자료가 없어요. <strong>정보가 없다는 것은 안전하다는 뜻이 아니에요.</strong> 포장지를 직접 확인하세요.</p>';
- return `<div class="product-head"><div class="thumb" aria-hidden="true">🍼</div><div><h1>${esc(p.name)}</h1><p class="meta mb0">${realMeta(p)}</p>${p.categories.length ? `<p class="meta mb0">${p.categories.map(esc).join(' · ')}</p>` : ''}<p class="mt-xs mb0"><span class="badge s-info">실제 데이터 · 알레르기 표시 미검증</span></p></div></div>
+ const banner = data.safety.status === 'records-found' ? `<div class="recall-banner" role="alert"><span class="badge s-recall">회수·판매중지</span><h3 class="mt">이 제품의 회수·판매중지 공고가 있어요</h3><p class="small mb0">아래 ‘회수·판매중지’에서 제조일자·소비기한을 갖고 계신 제품과 비교해 주세요.</p></div>` : '';
+ return `${banner}<div class="product-head"><div class="thumb" aria-hidden="true">🍼</div><div><h1>${esc(p.name)}</h1><p class="meta mb0">${realMeta(p)}</p>${p.categories.length ? `<p class="meta mb0">${p.categories.map(esc).join(' · ')}</p>` : ''}<p class="mt-xs mb0"><span class="badge s-info">실제 데이터 · 알레르기 표시 미검증</span></p></div></div>
  <div class="row mt"><button type="button" class="btn ghost sm fav-btn" data-act="fav" data-pid="${esc(p.id)}" data-name="${esc(p.name)}" aria-pressed="${isFav(p.id)}">${isFav(p.id) ? '♥ 관심 제품' : '♡ 관심 제품 저장'}</button></div>
  <section class="card mt"><h2>아이 기준 원재료 확인</h2>${p.rawMaterials ? `<div class="stack">${cards}</div><h3 class="mt">원재료명</h3><p class="raw small">${raw}</p>`
   : '<div class="card soft mb0"><span class="badge s-info">확인 필요</span><p class="mt mb0">원재료 정보가 없어 <strong>대조할 수 없어요.</strong> 포장지의 원재료명과 알레르기 표시를 직접 확인해 주세요.</p></div>'}</section>
  <section class="card"><h2>포장지 알레르기 표시</h2>${labelHtml}</section>
- <section class="card"><h2>회수·판매중지</h2><p class="mb0"><span class="badge s-info">아직 연결 전</span> ${esc(data.safety.coverage)}</p><a class="btn ghost block mt" href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener noreferrer">식품안전나라 열기 ↗</a></section>
+ ${realSafetyHtml(data.safety)}
  <section class="card soft"><h2>제품 정보</h2><dl class="kv"><dt>품목제조보고번호</dt><dd>${esc(p.reportNumber || '—')}</dd><dt>업체 인허가번호</dt><dd>${esc(p.licenseNumber || '—')}</dd><dt>바코드</dt><dd>${esc(p.barcodes.join(', ') || '—')}</dd><dt>최종 변경일</dt><dd>${esc(p.changedOn || p.reportedOn || '—')}</dd><dt>자료</dt><dd>${esc(p.originSource || '—')}${p.haccpLinked && p.originSource !== 'HACCP' ? ' + HACCP' : ''}</dd></dl></section>
  <p class="disclaimer">출처: 식품안전나라 공개 자료(품목제조보고·HACCP)를 어푸가 정리한 값이에요. 제조사가 보고한 원재료라 지금 판매 중인 포장과 다를 수 있고, 복합원재료의 하위 성분이나 혼입 가능성은 들어 있지 않아요. 원재료명에서 찾지 못했다고 들어 있지 않다는 뜻은 아니에요. 자녀 정보는 이 브라우저 안에서만 비교했어요. 섭취 가능 여부는 주치의와 상의하세요.</p>`;
 };
 
+// ---------- 실제 회수·판매중지(식품안전나라 I0490) ----------
+const FSK = '<a href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener noreferrer">식품안전나라 ↗</a>';
+const dateOnly = t => String(t || '').slice(0, 10);
+const syncedText = at => at ? `${new Date(at).toLocaleString('ko-KR', {timeZone:'Asia/Seoul', dateStyle:'medium', timeStyle:'short'})} 기준` : '';
+const MATCHED = {report_number:'품목제조보고번호', license_number:'업체 인허가번호', barcode:'바코드', name:'제품명', manufacturer:'업체명'};
+function recallDetails(e) {
+ const rows = [['회수 사유', e.reason], ['회수 등급', e.grade], ['제조일자', e.manufactured], ['소비기한', e.expiry], ['포장 단위', e.packageUnit], ['회수 방법', e.action], ['품목제조보고번호', e.reportNumber], ['바코드', e.barcode], ['업체 연락처', e.phone]]
+  .filter(([, v]) => v);
+ return `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+}
+function recallItem(e) {
+ const confirmed = e.products.filter(p => p.match === 'confirmed'), cand = e.products.filter(p => p.match === 'candidate');
+ const plink = p => `<a href="#/item/${encodeURIComponent(p.id)}">${esc(p.name)}</a>`;
+ return `<li class="card"><div class="row"><span class="badge s-recall">회수·판매중지</span>${e.grade ? `<span class="badge s-info">${esc(e.grade)}</span>` : ''}</div>
+  <strong class="mt-xs">${esc(e.name)}</strong><div class="meta">${esc(e.manufacturer || '업체 정보 없음')} · 공고 ${esc(dateOnly(e.publishedAt) || '—')}</div>
+  ${e.reason ? `<p class="small mb0">${esc(e.reason)}</p>` : ''}
+  ${confirmed.length ? `<p class="small mb0">어푸 제품: ${confirmed.map(plink).join(', ')}</p>` : ''}
+  ${cand.length ? `<p class="small mb0 muted">이름이 같은 어푸 제품(같은 제품인지 확인 필요): ${cand.map(plink).join(', ')}</p>` : ''}
+  <details class="mt-xs"><summary class="small">자세히</summary>${recallDetails(e)}</details></li>`;
+}
+loaders['db-recalls'] = async el => {
+ const data = await api('/api/recalls');
+ const limit = Number(el.dataset.limit) || 50;
+ if (!data.recalls?.connected) return `<p class="mb0"><span class="badge s-info">아직 연결 전</span> 회수·판매중지 정보를 아직 받아 오지 않았어요. ${FSK}에서 직접 확인해 주세요.</p>`;
+ if (!data.items.length) return `<p class="muted mb0">받아 온 공고가 없어요. ${FSK}에서도 확인해 주세요.</p>`;
+ return `<ul class="stack plain">${data.items.slice(0, limit).map(recallItem).join('')}</ul><p class="hint mb0">식품안전나라 회수·판매중지 공고 · ${esc(syncedText(data.recalls.lastSyncedAt))}</p>`;
+};
+function realSafetyHtml(s) {
+ const head = '<h2>회수·판매중지</h2>';
+ if (s.status === 'not-connected') return `<section class="card">${head}<p class="mb0"><span class="badge s-info">아직 연결 전</span> ${esc(s.coverage)}</p><a class="btn ghost block mt" href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener noreferrer">식품안전나라 열기 ↗</a></section>`;
+ const item = e => `<li class="card soft"><strong>${esc(e.name)}</strong><div class="meta">${esc(e.manufacturer || '업체 정보 없음')} · 공고 ${esc(dateOnly(e.publishedAt) || '—')}</div>
+  <p class="small mb0">일치한 항목: ${e.matchedBy.map(k => MATCHED[k] || k).map(esc).join(', ') || '—'}</p>${recallDetails(e)}</li>`;
+ const found = s.events.length
+  ? `<p><span class="badge s-recall">공고 있음</span> 식별번호가 같은 회수·판매중지 공고 ${s.events.length}건이에요. <strong>제조일자·소비기한이 갖고 계신 제품과 같은지</strong> 확인하고, 같으면 드시지 말고 구입처에 반품해 주세요.</p><ul class="stack plain">${s.events.map(item).join('')}</ul>`
+  : '<p class="mb0">이 제품과 식별번호가 같은 회수·판매중지 공고는 찾지 못했어요.</p><p class="hint">찾지 못했다고 안전하다는 뜻은 아니에요.</p>';
+ const cand = s.candidates.length
+  ? `<h3 class="mt">이름이 같은 공고 ${s.candidates.length}건 <span class="badge s-may">같은 제품인지 확인 필요</span></h3><p class="small">제품명·업체명은 같지만 품목제조보고번호로 확인되지 않았어요. 포장지의 보고번호와 비교해 주세요.</p><ul class="stack plain">${s.candidates.map(item).join('')}</ul>`
+  : '';
+ return `<section class="card">${head}${found}${cand}<p class="hint mb0">식품안전나라 회수·판매중지 공고 · ${esc(syncedText(s.lastSyncedAt))} · 원문은 ${FSK}</p></section>`;
+}
 // ---------- 실제 제품 관심 목록·최근 확인 ----------
 // 이 기기에는 제품 id·저장일·이름(불러오기 실패 시 표시용)만 두고, 화면을 열 때마다 서버에서 최신 원재료를 받아 아이 기준으로 다시 대조한다.
 const REAL_STATUS = {
@@ -505,6 +550,6 @@ fetch('/api/status', {headers:{Accept:'application/json'}}).then(r => r.ok ? r.j
  if (st?.provider !== 'supabase') return;
  CATALOG = 'supabase';
  const note = document.querySelector('.data-note');
- if (note) note.innerHTML = '제품은 <strong>식품안전나라 공개 자료</strong>예요. 알레르기 표시는 검증 전이고, 회수 화면은 아직 <strong>가상 사례</strong>예요. 포장지를 꼭 확인하세요.';
- if (routed && ['search', 'home', 'favorites'].includes(document.body.dataset.screen)) route();
+ if (note) note.innerHTML = `제품은 <strong>식품안전나라 공개 자료</strong>예요. 알레르기 표시는 검증 전이고, 회수 화면은 ${st.recalls?.connected ? '<strong>식품안전나라 회수·판매중지 공고</strong>예요' : '아직 <strong>연결 전</strong>이에요'}. 포장지를 꼭 확인하세요.`;
+ if (routed && ['search', 'home', 'favorites', 'recalls'].includes(document.body.dataset.screen)) route();
 }).catch(() => {}).finally(() => { clearTimeout(statusTimer); firstRoute(); });

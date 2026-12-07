@@ -41,11 +41,14 @@ export function createHandler({provider = createCatalogFromEnv(), lookup = creat
    const url = new URL(req.url,'http://localhost');
    const meta = {provider:provider.kind,liveVerified:false,snapshotAt:null};
    const real = provider.kind !== 'demo';
-   if (url.pathname === '/api/status') return json(200,{...meta,notifications:'not-implemented',message: real
-    ? '제품은 식품안전나라 공개 자료를 정리한 실제 데이터(영유아·어린이 제품)입니다. 알레르기 표시는 검증하지 않았고 회수 정보는 아직 연결하지 않았습니다. 포장지를 직접 확인하세요.'
+   if (url.pathname === '/api/status') {
+    const recalls=real && provider.recallStatus ? await provider.recallStatus().catch(()=>({connected:false,lastSyncedAt:null})) : null;
+    return json(200,{...meta,notifications:'not-implemented',...(recalls?{recalls}:{}),message: real
+    ? `제품은 식품안전나라 공개 자료를 정리한 실제 데이터(영유아·어린이 제품)입니다. 알레르기 표시는 검증하지 않았고 ${recalls?.connected ? '회수·판매중지는 식품안전나라 공고를 주기적으로 받아 옵니다' : '회수 정보는 아직 연결하지 않았습니다'}. 포장지를 직접 확인하세요.`
     : '가상 제품 및 가상 회수 사례입니다. 실제 식품 구매·섭취 판단에 사용할 수 없습니다.'});
+   }
    // 실제 DB를 읽는 제품 API는 남용을 막기 위해 요청 수를 제한한다(가상 카탈로그는 제한하지 않음).
-   if (real && url.pathname.startsWith('/api/products')) {
+   if (real && (url.pathname.startsWith('/api/products') || url.pathname === '/api/recalls')) {
     const r=catalogLimiter(clientKey(req));
     if (!r.ok) {res.setHeader('Retry-After',String(r.retryAfter));return json(429,{error:`요청이 많아요. ${r.retryAfter}초 뒤에 다시 시도해 주세요.`});}
    }
@@ -80,7 +83,11 @@ export function createHandler({provider = createCatalogFromEnv(), lookup = creat
     try {return json(200,{meta:{source:lookup.materials.kind,validated:false,searchTerm:term},items:await lookup.materials.searchByName(term,10)});}
     catch (e) {return json(502,{error:e.message});}
    }
-   if (url.pathname === '/api/recalls') return json(200,{meta,items:await provider.listEvents(),...(real?{coverage:'not-connected'}:{})});
+   if (url.pathname === '/api/recalls') {
+    if (!real) return json(200,{meta,items:await provider.listEvents()});
+    const recalls=provider.recallStatus ? await provider.recallStatus() : {connected:false,lastSyncedAt:null};
+    return json(200,{meta,recalls,coverage:recalls.connected?'mfds:I0490':'not-connected',items:recalls.connected?await provider.listEvents():[]});
+   }
    if (url.pathname.startsWith('/api/products/')) {
     const id=decodeURIComponent(url.pathname.slice('/api/products/'.length));
     const product=await provider.getProduct(id);

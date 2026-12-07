@@ -70,7 +70,7 @@ export class SupabaseRest {
  }
 
  // logic: [['and', '(or(name.ilike.*a*,...))']] 처럼 PostgREST 논리식을 그대로 넘긴다. 값은 호출자가 안전하게 만든다.
- async select(table, {select = '*', filters = [], logic = [], order = null, limit = null} = {}) {
+ async select(table, {select = '*', filters = [], logic = [], order = null, limit = null, offset = null} = {}) {
   assertTable(table);
   const params = [`select=${encodeQueryValue(select === '*' ? '*' : select)}`];
   for (const [column, operator, value] of filters) params.push(`${assertColumn(column)}=${encodeFilter(operator, value)}`);
@@ -80,6 +80,7 @@ export class SupabaseRest {
   }
   if (order) params.push(`order=${encodeQueryValue(order)}`);
   if (limit != null) params.push(`limit=${Number(limit)}`);
+  if (offset != null) params.push(`offset=${Number(offset)}`);
   const data = await this.#request(`${table}?${params.join('&')}`, {method: 'GET', table, action: 'select'});
   return Array.isArray(data) ? data : [];
  }
