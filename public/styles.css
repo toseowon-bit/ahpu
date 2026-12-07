@@ -269,3 +269,7 @@ dialog .form-actions{grid-template-columns:1fr 1fr}
 @media (hover:hover){.btn:hover{background:var(--blue-deep);transform:translateY(-2px)}.btn.ghost:hover{background:var(--blue-soft);color:var(--blue-deep)}.btn.danger:hover{background:#c93a2e}.chip:hover{background:var(--blue-soft);color:var(--blue-deep)}.chip.on:hover{background:var(--blue-deep);color:#fff}}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}a.pitem{transition:transform .25s var(--ease),background .2s}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.btn:hover,.btn:active,a.pitem:hover{transform:none!important}}
+/* 실제 회수·판매중지 목록 */
+ul.plain{list-style:none;padding:0;margin:0}
+ul.plain>li.card{margin:0}
+details summary{cursor:pointer;color:var(--ink-2)}

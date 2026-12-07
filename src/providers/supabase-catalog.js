@@ -4,6 +4,9 @@
 import {SUBSET_SOURCE} from '../db/product-subset.js';
 
 export const SEARCH_LIMIT = 30;
+export const RECALL_LIMIT = 50;
+export const RECALL_SOURCE = 'mfds:I0490';
+const EVENT_COLUMNS = 'id,event_type,name,manufacturer,report_number,barcode,reason,grade,product_type,product_code_name,expiry_text,manufactured_text,action,package_unit,phone,published_at_text,source_record_id,fetched_at';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_COLUMNS = 'id,name,manufacturer,food_type,capacity,report_number,origin_source,official_category_ids,keyword_category_ids,haccp_linked,allergy_kind';
 const DETAIL_COLUMNS = LIST_COLUMNS + ',license_number,barcodes,raw_materials,reported_on,changed_on,label_text,nutrient,seller,dataset_version,fetched_at,source_url';
@@ -53,8 +56,41 @@ export function toApiProduct(row, categoryNames = new Map(), {detail = false} = 
  };
 }
 
+/** safety_events 행 → 앱 API 모양. 원문 표기(날짜·기한)를 해석하지 않고 그대로 넘긴다. */
+export function toApiEvent(row, products = []) {
+ return {
+  id: row.id,
+  type: row.event_type ?? 'unspecified',
+  name: row.name,
+  manufacturer: row.manufacturer ?? null,
+  reportNumber: row.report_number ?? null,
+  barcode: row.barcode ?? null,
+  reason: row.reason ?? null,
+  grade: row.grade ?? null,
+  productType: row.product_type ?? null,
+  productCodeName: row.product_code_name ?? null,
+  expiry: row.expiry_text ?? null,
+  manufactured: row.manufactured_text ?? null,
+  action: row.action ?? null,
+  packageUnit: row.package_unit ?? null,
+  phone: row.phone ?? null,
+  publishedAt: row.published_at_text ?? null,
+  products,
+  provenance: {kind: RECALL_SOURCE, sourceRecordId: row.source_record_id ?? null, fetchedAt: row.fetched_at ?? null}
+ };
+}
+
 export function createSupabaseCatalog({rest, now = () => Date.now()}) {
  let categoryCache = null;
+ let recallCache = null;
+ // 회수 정보가 적재되었는지(가장 최근 수집 시각). 10분 동안 재사용한다.
+ async function recallStatus() {
+  if (recallCache && now() - recallCache.at < 10 * 60 * 1000) return recallCache.value;
+  const row = await rest.selectOne('safety_events', {select: 'fetched_at', filters: [eventFilter], order: 'fetched_at.desc.nullslast'});
+  const value = {connected: Boolean(row), lastSyncedAt: row?.fetched_at ?? null};
+  recallCache = {at: now(), value};
+  return value;
+ }
  async function categoryNames() {
   if (categoryCache && now() - categoryCache.at < 60 * 60 * 1000) return categoryCache.map;
   const rows = await rest.select('product_categories', {select: 'id,name', order: 'id.asc', limit: 100});
@@ -62,6 +98,7 @@ export function createSupabaseCatalog({rest, now = () => Date.now()}) {
   return categoryCache.map;
  }
  const sourceFilter = ['source', 'eq', SUBSET_SOURCE];
+ const eventFilter = ['source', 'eq', RECALL_SOURCE];
  return {
   kind: 'supabase',
   async search({q = '', manufacturer = ''} = {}) {
@@ -81,11 +118,46 @@ export function createSupabaseCatalog({rest, now = () => Date.now()}) {
    ]);
    return row ? toApiProduct(row, names, {detail: true}) : null;
   },
-  // 회수·판매중지(I0490)는 아직 실제 데이터와 연결하지 않았다. 빈 목록을 '회수 없음'으로 보이지 않게 상태를 따로 알린다.
-  async listEvents() { return []; },
-  async safety() {
-   return {status: 'not-connected', events: [], candidates: [],
-    coverage: '회수·판매중지 정보는 아직 실제 데이터와 연결하지 않았어요. 식품안전나라에서 직접 확인해 주세요.'};
+  async listEvents({limit = RECALL_LIMIT} = {}) {
+   const events = await rest.select('safety_events', {select: EVENT_COLUMNS, filters: [eventFilter], order: 'published_at_text.desc.nullslast', limit});
+   if (!events.length) return [];
+   const links = await rest.select('product_event_links', {
+    select: 'event_id,match_status,products(id,name,manufacturer)',
+    filters: [['event_id', 'in', `(${events.map(e => e.id).join(',')})`]],
+    limit: 500
+   });
+   const byEvent = new Map();
+   for (const l of links) {
+    if (!l.products) continue;
+    const list = byEvent.get(l.event_id) || [];
+    list.push({id: l.products.id, name: l.products.name, manufacturer: l.products.manufacturer ?? null, match: l.match_status});
+    byEvent.set(l.event_id, list);
+   }
+   return events.map(e => toApiEvent(e, byEvent.get(e.id) || []));
+  },
+  recallStatus,
+  async safety(product) {
+   const status = await recallStatus();
+   if (!status.connected) {
+    return {status: 'not-connected', events: [], candidates: [], lastSyncedAt: null,
+     coverage: '회수·판매중지 정보는 아직 실제 데이터와 연결하지 않았어요. 식품안전나라에서 직접 확인해 주세요.'};
+   }
+   const links = await rest.select('product_event_links', {
+    select: `match_status,evidence,safety_events(${EVENT_COLUMNS})`,
+    filters: [['product_id', 'eq', product.id]],
+    limit: 50
+   });
+   const events = [], candidates = [];
+   for (const l of links) {
+    if (!l.safety_events) continue;
+    const ev = {...toApiEvent(l.safety_events), match: l.match_status, matchedBy: Array.isArray(l.evidence?.matched) ? l.evidence.matched : []};
+    (l.match_status === 'confirmed' ? events : candidates).push(ev);
+   }
+   const byDate = (a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
+   events.sort(byDate);
+   candidates.sort(byDate);
+   return {status: events.length ? 'records-found' : 'not-found', events, candidates, lastSyncedAt: status.lastSyncedAt,
+    coverage: '식품안전나라 회수·판매중지 공개 자료와 품목제조보고번호·바코드로 대조했어요. 제조일자·소비기한이 같은지는 포장지로 확인해야 하고, 목록에 없다고 안전하다는 뜻은 아니에요.'};
   }
  };
 }

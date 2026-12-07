@@ -12,10 +12,12 @@ const ROW = {id: UUID, name: '우리쌀 아기 과자', manufacturer: '가나식
  license_number: '19990001', barcodes: ['8801234567890'], raw_materials: '쌀가루, 우유', reported_on: '20200101', changed_on: '20240101',
  label_text: '알레르기 유발물질 없음', nutrient: null, seller: null, dataset_version: 'v1', fetched_at: '2026-12-07T00:00:00Z', source_url: 'http://x'};
 
-function fakeRest(rows = [ROW]) {
+function fakeRest(rows = [ROW], {events = [], links = []} = {}) {
  const calls = [];
- return {calls, select: async (table, opts) => { calls.push({table, opts}); return table === 'product_categories' ? [{id: 2, name: '과자류'}, {id: 5, name: '영유아'}] : rows; },
-  selectOne: async (table, opts) => { calls.push({table, opts}); return rows[0] ?? null; }};
+ const pick = table => table === 'product_categories' ? [{id: 2, name: '과자류'}, {id: 5, name: '영유아'}]
+  : table === 'safety_events' ? events : table === 'product_event_links' ? links : rows;
+ return {calls, select: async (table, opts) => { calls.push({table, opts}); return pick(table); },
+  selectOne: async (table, opts) => { calls.push({table, opts}); return pick(table)[0] ?? null; }};
 }
 
 test('검색어는 글자·숫자·하이픈만 남겨 PostgREST 논리식을 깨지 못한다', () => {
@@ -115,5 +117,48 @@ test('실제 제품 API는 클라이언트별 요청 수를 제한한다', async
   const r = await fetch(base + '/api/products?q=a');
   assert.equal(r.status, 429);
   assert.equal(r.headers.get('retry-after'), '5');
+ } finally { await new Promise(r => server.close(r)); }
+});
+
+const EVENT_UUID = '9a0e1c2d-3e4f-4a6b-8f0c-3a528a1e4b5e';
+const EVENT = {id: EVENT_UUID, event_type: 'unspecified', name: '우리쌀 아기과자', manufacturer: '가나식품(주)', report_number: '0012345', barcode: null,
+ reason: '세균수 기준 초과', grade: '2등급', product_type: '가공식품', product_code_name: '과자', expiry_text: '2027.01.01', manufactured_text: '2026.06.01',
+ action: '회수', package_unit: '30g', phone: null, published_at_text: '2026-11-20 10:00:00', source_record_id: '3000000001', fetched_at: '2026-12-07T01:00:00Z'};
+
+test('회수 연결: 적재된 회수 정보가 있으면 확정 연결은 events, 이름만 같은 후보는 candidates로 나눈다', async () => {
+ const links = [
+  {match_status: 'confirmed', evidence: {matched: ['report_number']}, safety_events: EVENT},
+  {match_status: 'candidate', evidence: {matched: ['name', 'manufacturer']}, safety_events: {...EVENT, id: 'x', published_at_text: '2025-01-01 00:00:00'}}
+ ];
+ const rest = fakeRest([ROW], {events: [EVENT], links});
+ const cat = createSupabaseCatalog({rest});
+ const s = await cat.safety({id: UUID});
+ assert.equal(s.status, 'records-found');
+ assert.equal(s.events.length, 1);
+ assert.equal(s.events[0].reason, '세균수 기준 초과');
+ assert.deepEqual(s.events[0].matchedBy, ['report_number']);
+ assert.equal(s.candidates.length, 1);
+ assert.equal(s.lastSyncedAt, '2026-12-07T01:00:00Z');
+ const call = rest.calls.find(c => c.table === 'product_event_links');
+ assert.deepEqual(call.opts.filters, [['product_id', 'eq', UUID]]);
+ const onlyCandidate = await createSupabaseCatalog({rest: fakeRest([ROW], {events: [EVENT], links: [links[1]]})}).safety({id: UUID});
+ assert.equal(onlyCandidate.status, 'not-found'); // 후보만 있으면 '회수 정보 있음'으로 단정하지 않는다
+});
+
+test('회수 목록 API: 최신순 원문과 연결된 어푸 제품을 함께 내보낸다', async () => {
+ const rest = fakeRest([ROW], {events: [EVENT], links: [{event_id: EVENT_UUID, match_status: 'confirmed', products: {id: UUID, name: '우리쌀 아기 과자', manufacturer: '가나식품'}}]});
+ const server = createApp({provider: createSupabaseCatalog({rest})});
+ await new Promise(r => server.listen(0, '127.0.0.1', r));
+ const base = `http://127.0.0.1:${server.address().port}`;
+ try {
+  const rec = await (await fetch(base + '/api/recalls')).json();
+  assert.equal(rec.coverage, 'mfds:I0490');
+  assert.equal(rec.recalls.connected, true);
+  assert.equal(rec.items[0].name, '우리쌀 아기과자');
+  assert.deepEqual(rec.items[0].products, [{id: UUID, name: '우리쌀 아기 과자', manufacturer: '가나식품', match: 'confirmed'}]);
+  const evCall = rest.calls.find(c => c.table === 'safety_events' && c.opts.limit === 50);
+  assert.deepEqual(evCall.opts.filters, [['source', 'eq', 'mfds:I0490']]);
+  const st = await (await fetch(base + '/api/status')).json();
+  assert.match(st.message, /주기적으로/);
  } finally { await new Promise(r => server.close(r)); }
 });

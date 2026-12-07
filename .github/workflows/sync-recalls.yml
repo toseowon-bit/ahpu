@@ -1,0 +1,44 @@
+name: Sync MFDS recalls
+# 식품안전나라 회수·판매중지(I0490)를 매일 받아 Supabase에 넣고 어푸 제품과 연결한다.
+# 필요한 GitHub Secrets: MFDS_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (docs/RECALLS.md)
+# 셋 중 하나라도 없으면 아무것도 하지 않고 성공으로 끝난다.
+on:
+  schedule:
+    - cron: '0 21 * * *'   # 매일 06:00 KST
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sync-recalls
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check secrets
+        id: secrets
+        env:
+          MFDS_API_KEY: ${{ secrets.MFDS_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -n "$MFDS_API_KEY" ] && [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::MFDS_API_KEY / SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY secret이 없어 건너뜁니다."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - if: steps.secrets.outputs.ready == 'true'
+        name: Sync recalls and link products
+        env:
+          MFDS_API_KEY: ${{ secrets.MFDS_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/sync-recalls.js
