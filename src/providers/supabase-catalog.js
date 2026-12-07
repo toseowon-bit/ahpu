@@ -7,6 +7,7 @@ export const SEARCH_LIMIT = 30;
 export const RECALL_LIMIT = 50;
 export const RECALL_SOURCE = 'mfds:I0490';
 const EVENT_COLUMNS = 'id,event_type,name,manufacturer,report_number,barcode,reason,grade,product_type,product_code_name,expiry_text,manufactured_text,action,package_unit,phone,published_at_text,source_record_id,fetched_at';
+export const IDS_LIMIT = 50; // 관심 제품·최근 확인 목록을 한 번에 불러올 때 최대 개수
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_COLUMNS = 'id,name,manufacturer,food_type,capacity,report_number,origin_source,official_category_ids,keyword_category_ids,haccp_linked,allergy_kind';
 const DETAIL_COLUMNS = LIST_COLUMNS + ',license_number,barcodes,raw_materials,reported_on,changed_on,label_text,nutrient,seller,dataset_version,fetched_at,source_url';
@@ -117,6 +118,18 @@ export function createSupabaseCatalog({rest, now = () => Date.now()}) {
     categoryNames()
    ]);
    return row ? toApiProduct(row, names, {detail: true}) : null;
+  },
+  // 관심 제품·최근 확인 화면용: 브라우저에 저장된 제품 id 목록을 한 번에 불러온다. 원재료 원문까지 실어 아이 기준 대조를 브라우저에서 한다.
+  // 형식이 맞지 않는 id는 버리고, 요청한 순서를 지킨다. DB에서 지워진 제품은 결과에서 빠진다.
+  async getMany(ids = []) {
+   const valid = [...new Set(ids.map(String).filter(id => UUID_RE.test(id)))].slice(0, IDS_LIMIT);
+   if (!valid.length) return [];
+   const [rows, names] = await Promise.all([
+    rest.select('products', {select: DETAIL_COLUMNS, filters: [['id', 'in', `(${valid.join(',')})`], sourceFilter], limit: IDS_LIMIT}),
+    categoryNames()
+   ]);
+   const byId = new Map(rows.map(r => [String(r.id).toLowerCase(), r]));
+   return valid.map(id => byId.get(id.toLowerCase())).filter(Boolean).map(r => toApiProduct(r, names, {detail: true}));
   },
   async listEvents({limit = RECALL_LIMIT} = {}) {
    const events = await rest.select('safety_events', {select: EVENT_COLUMNS, filters: [eventFilter], order: 'published_at_text.desc.nullslast', limit});

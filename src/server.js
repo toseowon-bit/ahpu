@@ -52,6 +52,13 @@ export function createHandler({provider = createCatalogFromEnv(), lookup = creat
     const r=catalogLimiter(clientKey(req));
     if (!r.ok) {res.setHeader('Retry-After',String(r.retryAfter));return json(429,{error:`요청이 많아요. ${r.retryAfter}초 뒤에 다시 시도해 주세요.`});}
    }
+   if (url.pathname === '/api/products' && url.searchParams.has('ids')) {
+    // 관심 제품·최근 확인 목록: 쉼표로 구분한 제품 id(최대 50개)를 한 번에 조회한다.
+    const ids=(url.searchParams.get('ids')||'').split(',').map(s=>s.trim()).filter(Boolean);
+    if (!ids.length || ids.length>50 || ids.some(id=>id.length>64)) return json(400,{error:'제품 id는 1~50개까지 보낼 수 있어요.'});
+    if (!provider.getMany) return json(200,{meta,items:[]});
+    return json(200,{meta,items:await provider.getMany(ids)});
+   }
    if (url.pathname === '/api/products') {
     const q=url.searchParams.get('q')||'',manufacturer=url.searchParams.get('manufacturer')||'';
     if (q.length>100 || manufacturer.length>100) return json(400,{error:'검색어는 100자 이하로 입력해 주세요.'});
