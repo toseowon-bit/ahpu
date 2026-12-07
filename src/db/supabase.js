@@ -115,11 +115,10 @@ export class SupabaseRest {
 
  async #request(path, {method, body, prefer, table, action}) {
   const url = `${this.base}/rest/v1/${path}`;
-  const headers = {
-   apikey: this.serviceRoleKey,
-   Authorization: `Bearer ${this.serviceRoleKey}`,
-   Accept: 'application/json'
-  };
+  const headers = {apikey: this.serviceRoleKey, Accept: 'application/json'};
+  // 새 secret 키(sb_secret_...)는 JWT가 아니라 Authorization: Bearer로 보내면 거부된다. apikey 헤더만 쓴다.
+  // 예전 service_role 키(JWT)는 두 헤더 모두에 넣는다.
+  if (!this.serviceRoleKey.startsWith('sb_')) headers.Authorization = `Bearer ${this.serviceRoleKey}`;
   if (body != null) headers['Content-Type'] = 'application/json';
   if (prefer) headers.Prefer = prefer;
   let lastError;
