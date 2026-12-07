@@ -27,7 +27,7 @@
 
 ## 2. 스키마 적용
 
-**SQL Editor**에 `supabase/migrations/001_initial_schema.sql`, 이어서 `002_product_subset.sql`, `003_service_role_grants.sql` 내용을 차례로 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
+**SQL Editor**에 `supabase/migrations/001_initial_schema.sql`, 이어서 `002_product_subset.sql`, `003_service_role_grants.sql`, `004_public_read_products.sql` 내용을 차례로 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
 
 ```sh
 supabase link --project-ref <project-ref>
@@ -52,10 +52,23 @@ supabase db push
 MFDS_API_KEY=발급받은_인증키
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=secret_키(sb_secret_...) 또는 예전 service_role_키
-SUPABASE_ANON_KEY=anon_키            # 앱에서 직접 읽을 때만. 서버 적재에는 쓰지 않음
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...  # 앱 서버가 제품을 읽을 때만. 적재에는 쓰지 않음
 ```
 
-`SUPABASE_URL`은 `https://`만 허용합니다(스크립트가 거부). Vercel에 배포할 때는 `service_role` 키를 Vercel 환경 변수에 넣지 말고, 서버 함수에서도 REST를 직접 호출하지 않는 현재 구조를 유지합니다. 자녀 정보는 여전히 브라우저에만 둡니다.
+`SUPABASE_URL`은 `https://`만 허용합니다(스크립트가 거부). 자녀 정보는 여전히 브라우저에만 둡니다.
+
+### 앱에서 실제 제품 읽기 (Vercel)
+
+앱 서버(`/api/products`, `/api/products/<id>`)는 **읽기 전용 publishable 키**로 정리된 제품만 읽습니다. 브라우저는 Supabase를 직접 부르지 않고 같은 주소의 `/api`만 부릅니다.
+
+1. SQL Editor에서 `004_public_read_products.sql`을 실행합니다. `anon` 역할에 `products`(`source='ahpu:subset'` 행만)와 `product_categories`의 SELECT만 허용합니다. 쓰기·삭제와 다른 테이블은 계속 막힙니다.
+2. Vercel 프로젝트 → Settings → Environment Variables에 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`(Supabase → Project Settings → API Keys의 Publishable key)를 넣고 다시 배포합니다.
+3. **secret(service_role) 키는 Vercel에 넣지 않습니다.** 서버가 `sb_secret_` 키를 받으면 실행을 거부합니다.
+4. 키가 없으면 앱은 가상 카탈로그로 동작합니다. 키가 있는데 설정이 틀리면 가상 데이터로 숨기지 않고 오류를 냅니다.
+
+확인: `https://<배포 주소>/api/status`의 `provider`가 `supabase`이고, `/api/products?q=쌀`에 실제 제품이 나오면 됩니다.
+
+화면에서 달라지는 것: 제품 검색과 제품 상세(`#/item/<id>`)가 실제 제품을 씁니다. 원재료명을 자녀 알레르기 항목과 단어 대조하고, HACCP 알레르기 표시는 **검증 전 원문**으로만 보여 줍니다(‘없음’ 원문도 안전하다는 뜻이 아니라고 표시). 회수·판매중지는 아직 실제 데이터와 연결하지 않았다고 알립니다. 관심 제품·최근 확인·회수 화면은 아직 가상 카탈로그 기준입니다.
 
 ## 4-1. 정리된 제품 올리기 (권장)
 
@@ -154,9 +167,9 @@ select report_number, license_number from public.products where report_number li
 
 ## 7. 보안
 
-- 모든 테이블(002의 `product_categories`, `dataset_meta` 포함) RLS를 켜고 정책을 두지 않았습니다. `service_role`만 접근합니다. 앱에서 `anon` 키로 읽게 하려면 필요한 컬럼만 노출하는 정책을 따로 추가합니다.
+- 모든 테이블(002의 `product_categories`, `dataset_meta` 포함) RLS를 켰습니다. 004 이후 `anon`(publishable 키)은 `products`의 정리된 행과 `product_categories`만 읽을 수 있고, 나머지는 `service_role`만 접근합니다. 읽히는 값은 모두 식품안전나라 공개 자료를 정리한 것입니다.
 - `watchlists`·`alert_deliveries`의 `user_id`는 인증 도입 전까지 외부 식별자를 문자열로 받습니다. 공개 전에는 Supabase Auth 연동과 사용자별 정책이 필요합니다.
-- `service_role` 키가 브라우저 번들·공개 저장소·로그에 들어가지 않게 합니다. 이 저장소의 기본 앱(`/`, `/demo`)은 Supabase를 호출하지 않습니다.
+- `service_role` 키가 브라우저 번들·공개 저장소·로그에 들어가지 않게 합니다. 앱 서버는 publishable 키만 쓰고, 브라우저(`/`, `/demo`)는 Supabase를 직접 호출하지 않습니다.
 
 ## 아직 검증하지 않은 것
 

@@ -1,7 +1,7 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {createProvider} from './providers/index.js';
+import {createCatalogFromEnv} from './providers/index.js';
 import {productSafety} from './matching.js';
 import {createLookupProviders} from './providers/lookup.js';
 import {createRateLimiter, clientKey} from './rate-limit.js';
@@ -30,7 +30,7 @@ export const assets = {
  '/fonts/noto-sans-kr-400.woff2':['fonts/noto-sans-kr-400.woff2','font/woff2'],
  '/fonts/noto-sans-kr-900.woff2':['fonts/noto-sans-kr-900.woff2','font/woff2']
 };
-export function createHandler({provider = createProvider(process.env.DATA_PROVIDER || 'demo'), lookup = createLookupProviders(), limiter = createRateLimiter()} = {}) {
+export function createHandler({provider = createCatalogFromEnv(), lookup = createLookupProviders(), limiter = createRateLimiter(), catalogLimiter = createRateLimiter({perClient: 60, total: 600})} = {}) {
  return async (req,res)=> {
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -40,7 +40,15 @@ export function createHandler({provider = createProvider(process.env.DATA_PROVID
    if (req.method !== 'GET') return json(405,{error:'GET 요청만 지원합니다.'});
    const url = new URL(req.url,'http://localhost');
    const meta = {provider:provider.kind,liveVerified:false,snapshotAt:null};
-   if (url.pathname === '/api/status') return json(200,{...meta,notifications:'not-implemented',message:'가상 제품 및 가상 회수 사례입니다. 실제 식품 구매·섭취 판단에 사용할 수 없습니다.'});
+   const real = provider.kind !== 'demo';
+   if (url.pathname === '/api/status') return json(200,{...meta,notifications:'not-implemented',message: real
+    ? '제품은 식품안전나라 공개 자료를 정리한 실제 데이터(영유아·어린이 제품)입니다. 알레르기 표시는 검증하지 않았고 회수 정보는 아직 연결하지 않았습니다. 포장지를 직접 확인하세요.'
+    : '가상 제품 및 가상 회수 사례입니다. 실제 식품 구매·섭취 판단에 사용할 수 없습니다.'});
+   // 실제 DB를 읽는 제품 API는 남용을 막기 위해 요청 수를 제한한다(가상 카탈로그는 제한하지 않음).
+   if (real && url.pathname.startsWith('/api/products')) {
+    const r=catalogLimiter(clientKey(req));
+    if (!r.ok) {res.setHeader('Retry-After',String(r.retryAfter));return json(429,{error:`요청이 많아요. ${r.retryAfter}초 뒤에 다시 시도해 주세요.`});}
+   }
    if (url.pathname === '/api/products') {
     const q=url.searchParams.get('q')||'',manufacturer=url.searchParams.get('manufacturer')||'';
     if (q.length>100 || manufacturer.length>100) return json(400,{error:'검색어는 100자 이하로 입력해 주세요.'});
@@ -65,12 +73,13 @@ export function createHandler({provider = createProvider(process.env.DATA_PROVID
     try {return json(200,{meta:{source:lookup.materials.kind,validated:false,searchTerm:term},items:await lookup.materials.searchByName(term,10)});}
     catch (e) {return json(502,{error:e.message});}
    }
-   if (url.pathname === '/api/recalls') return json(200,{meta,items:await provider.listEvents()});
+   if (url.pathname === '/api/recalls') return json(200,{meta,items:await provider.listEvents(),...(real?{coverage:'not-connected'}:{})});
    if (url.pathname.startsWith('/api/products/')) {
     const id=decodeURIComponent(url.pathname.slice('/api/products/'.length));
     const product=await provider.getProduct(id);
     if (!product) return json(404,{error:'제품을 찾지 못했습니다.'});
-    return json(200,{meta,product,safety:productSafety(product,await provider.listEvents())});
+    const safety=provider.safety ? await provider.safety(product) : productSafety(product,await provider.listEvents());
+    return json(200,{meta,product,safety});
    }
    if (assets[url.pathname]) {
     const [file,type]=assets[url.pathname];
@@ -78,7 +87,11 @@ export function createHandler({provider = createProvider(process.env.DATA_PROVID
     res.writeHead(200,{'Content-Type':type});return res.end(content);
    }
    return json(404,{error:'경로를 찾지 못했습니다.'});
-  } catch {return json(500,{error:'정보를 불러오지 못했습니다. 다시 시도해 주세요.'});}
+  } catch (e) {
+   // 원인은 서버 로그에만 남긴다(Supabase 오류 메시지는 키를 가린 상태). 사용자에게는 일반 문구만 보낸다.
+   if (provider.kind !== 'demo') console.error('[ahpu] catalog error:', e?.message);
+   return json(500,{error:'정보를 불러오지 못했습니다. 다시 시도해 주세요.'});
+  }
  };
 }
 export function createApp(options) {
@@ -87,5 +100,5 @@ export function createApp(options) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
  const server=createApp();
  const port=Number(process.env.PORT || 3000),host=process.env.HOST || '127.0.0.1';
- server.listen(port,host,()=>console.log(`어푸 MVP: http://${host}:${server.address().port} (예시 데이터)`));
+ server.listen(port,host,()=>console.log(`어푸 MVP: http://${host}:${server.address().port} (제품 데이터: ${process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY ? 'Supabase' : '예시'})`));
 }
