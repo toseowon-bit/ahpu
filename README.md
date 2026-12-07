@@ -53,7 +53,7 @@ http://127.0.0.1:3000 접속. 개발 중 자동 재시작은 `npm run dev`, 검�
 
 ## 데이터 적재 (Supabase, 선택)
 
-식품안전나라 회수·판매중지(I0490)와 품목제조보고 원재료(C002)를 Supabase 테이블로 옮기는 스크립트가 있습니다. 웹 앱은 아직 이 저장소를 읽지 않으며, 적재 실패가 앱 화면에 영향을 주지 않습니다.
+Supabase를 서비스 DB로 씁니다. 로컬에서 정리한 영유아·어린이 제품 CSV는 `npm run load:subset -- --dir=<CSV 폴더>`로, 식품안전나라 회수·판매중지(I0490)는 `scripts/sync-mfds.js`로 올립니다(C002 전체 적재는 용량 때문에 막혀 있음). 웹 앱은 아직 이 저장소를 읽지 않으며, 적재 실패가 앱 화면에 영향을 주지 않습니다.
 
 ```sh
 node --env-file-if-exists=.env scripts/sync-mfds.js --service=I0490 --dry-run   # 읽기만 확인

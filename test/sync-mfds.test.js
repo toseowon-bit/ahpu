@@ -226,5 +226,7 @@ test('CLI 인자: 두 표기 모두 받고 잘못된 값은 거부한다', () =>
  assert.throws(() => parseSyncArgs(['--service=I0490', '--max-pages=abc']), /--max-pages/);
  assert.throws(() => parseSyncArgs(['--service=I0490', '--unknown']), /알 수 없는 옵션/);
  assert.throws(() => parseSyncArgs(['--service=I0490', 'extra']), /알 수 없는 인자/);
+ assert.throws(() => parseSyncArgs(['--service=C002']), /C002 전체 적재/);
+ assert.equal(parseSyncArgs(['--service=C002', '--max-pages=1']).maxPages, 1);
  assert.equal(parseSyncArgs(['--help']).help, true);
 });

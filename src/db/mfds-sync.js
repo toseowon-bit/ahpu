@@ -197,6 +197,11 @@ export function parseSyncArgs(argv = []) {
   if (!out.service) throw new Error('--service=I0490 또는 --service=C002 를 지정하세요.');
   if (!SYNC_SERVICES[out.service]) throw new Error(`지원하지 않는 서비스입니다: ${out.service} (I0490 또는 C002)`);
   if (out.pageSize > MAX_PAGE_SIZE) throw new Error(`페이지 크기는 1~${MAX_PAGE_SIZE} 사이여야 합니다.`);
+  // C002 전체(약 109만 행)는 Supabase 무료 용량(500MB)에 맞지 않는다. 서비스 제품은
+  // scripts/load-product-subset.js로 정리된 영유아·어린이 제품만 넣는다.
+  if (out.service === 'C002' && !out.dryRun && out.maxPages === Infinity) {
+   throw new Error('C002 전체 적재는 막혀 있습니다. 서비스 제품은 npm run load:subset 으로 넣고, C002는 --max-pages로 일부만 시험하세요.');
+  }
  }
  return out;
 }

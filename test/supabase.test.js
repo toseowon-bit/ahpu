@@ -133,3 +133,14 @@ test('환경 변수로 클라이언트 만들기: 빠진 항목을 알려 준다
  const db = createSupabaseFromEnv({SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_SERVICE_ROLE_KEY: KEY});
  assert.ok(db instanceof SupabaseRest);
 });
+
+test('Supabase delete: 필터를 쿼리로 보내고 필터 없는 삭제는 막는다', async () => {
+ const {calls, fetchImpl} = recorder(() => ok([{id: 'a'}]));
+ const db = new SupabaseRest({url: 'https://demo.supabase.co', serviceRoleKey: KEY, fetchImpl});
+ const removed = await db.delete('products', [['source', 'eq', 'ahpu:subset'], ['dataset_version', 'neq', 'v2']], {returning: true});
+ assert.equal(removed.length, 1);
+ assert.equal(calls[0].options.method, 'DELETE');
+ assert.equal(calls[0].url, 'https://demo.supabase.co/rest/v1/products?source=eq.ahpu%3Asubset&dataset_version=neq.v2');
+ assert.equal(calls[0].options.headers.Prefer, 'return=representation');
+ await assert.rejects(() => db.delete('products', []), /필터가 필요/);
+});

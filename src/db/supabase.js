@@ -99,6 +99,20 @@ export class SupabaseRest {
   return Array.isArray(data) ? data : [];
  }
 
+ // 필터에 맞는 행을 지운다. 필터 없는 전체 삭제는 막는다.
+ async delete(table, filters, {returning = false} = {}) {
+  assertTable(table);
+  if (!filters?.length) throw new Error('delete에는 필터가 필요합니다.');
+  const params = filters.map(([column, operator, value]) => `${assertColumn(column)}=${encodeFilter(operator, value)}`);
+  const data = await this.#request(`${table}?${params.join('&')}`, {
+   method: 'DELETE',
+   prefer: returning ? 'return=representation' : 'return=minimal',
+   table,
+   action: 'delete'
+  });
+  return Array.isArray(data) ? data : [];
+ }
+
  async #request(path, {method, body, prefer, table, action}) {
   const url = `${this.base}/rest/v1/${path}`;
   const headers = {

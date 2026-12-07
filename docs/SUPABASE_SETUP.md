@@ -1,5 +1,7 @@
 # Supabase 저장소 설정과 식품안전나라 적재
 
+> **2026-12-07 방향 정리.** 어푸 서비스 DB는 Supabase 하나로 갑니다(무료 500MB). 식약처 원본(C002/C006 약 168만 행, HACCP)은 로컬에 두고 로컬 스크립트로 정리한 **영유아·어린이 제품 약 8,500개만** `products`에 올립니다([§4-1](#4-1-정리된-제품-올리기-권장)). C002 전체 적재는 용량 때문에 막아 두었고 `--max-pages`로 일부만 시험할 수 있습니다. 회수·판매중지(I0490)는 수백 행 규모라 그대로 적재합니다.
+
 작성: 2026-11-20. 이 문서는 **설계와 절차**입니다. 마이그레이션 SQL은 PostgreSQL(PGlite 18)에서 직접 실행해 검증했고, 실제 Supabase 프로젝트에 적용하거나 실제 인증키로 전체 적재를 돌려 보지는 않았습니다(아래 [아직 검증하지 않은 것](#아직-검증하지-않은-것)).
 
 ## 무엇을 만드나
@@ -25,7 +27,7 @@
 
 ## 2. 스키마 적용
 
-**SQL Editor**에 `supabase/migrations/001_initial_schema.sql` 내용을 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
+**SQL Editor**에 `supabase/migrations/001_initial_schema.sql`, 이어서 `002_product_subset.sql` 내용을 차례로 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
 
 ```sh
 supabase link --project-ref <project-ref>
@@ -55,7 +57,38 @@ SUPABASE_ANON_KEY=anon_키            # 앱에서 직접 읽을 때만. 서버 �
 
 `SUPABASE_URL`은 `https://`만 허용합니다(스크립트가 거부). Vercel에 배포할 때는 `service_role` 키를 Vercel 환경 변수에 넣지 말고, 서버 함수에서도 REST를 직접 호출하지 않는 현재 구조를 유지합니다. 자녀 정보는 여전히 브라우저에만 둡니다.
 
-## 4. 적재 실행
+## 4-1. 정리된 제품 올리기 (권장)
+
+로컬 폴더(예: `AHPU_CURSOR/gabia/`)에서 `build_service_subset.py`를 `--load` 없이 실행하면 `product.csv`, `product_category.csv`가 만들어집니다. 그 두 파일을 Supabase에 올립니다.
+
+```sh
+# 1) 검사만(DB에 쓰지 않음)
+npm run load:subset -- --dir=/Users/<나>/Desktop/AHPU/AHPU_CURSOR/gabia --dry-run
+# 2) 실제 적재(.env에 SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY 필요)
+npm run load:subset -- --dir=/Users/<나>/Desktop/AHPU/AHPU_CURSOR/gabia
+```
+
+| CSV 열 | `products` 열 |
+| --- | --- |
+| `dedupe_key` | `source_record_id` (`source`는 `ahpu:subset`) |
+| `source` (C002/C006/HACCP) | `origin_source` |
+| `product_name`, `company_name`, `ingredients` | `name`, `manufacturer`, `raw_materials` |
+| `report_no`, `license_no`, `permit_date`, `change_date` | `report_number`, `license_number`, `reported_on`, `changed_on` |
+| `barcode` (쉼표 구분) | `barcodes` 배열, 첫 값은 `barcode` |
+| `allergy`, `allergy_kind` | `label_text`(원문), `allergy_kind` (`label_status`는 `unknown` 유지) |
+| `product_category.csv` | `official_category_ids`, `keyword_category_ids` 배열 + `product_categories` 이름표 |
+| 나머지(`basis`, `mvp_basic`, `haccp_*`, `nutrient`, `capacity`, `image_url`, `seller`) | 같은 이름 |
+
+가비아용 스크립트와 다른 점:
+
+- **지우고 다시 넣지 않습니다.** 같은 `dedupe_key`는 upsert로 고쳐 쓰므로 `products.id`가 그대로 유지되고, 관심 제품(`watchlists`) 연결이 끊기지 않습니다. 이번 CSV에 없는 이전 행만 마지막에 지웁니다(`dataset_version`으로 구분). 지워진 제품을 가리키던 관심 제품도 함께 지워집니다.
+- 제품 적재가 중간에 실패하면 이전 행은 지우지 않습니다. 같은 명령을 다시 실행하면 됩니다.
+- 분류는 별도 행(16,701행) 대신 제품 행의 배열 두 개로 담습니다. `where 7 = any(official_category_ids)` 처럼 조회하고 GIN 인덱스를 탑니다.
+- CSV 형식이 이상하면(키 중복, 40자 아닌 키, 제품에 없는 분류 행 등) DB에 쓰기 전에 멈춥니다.
+
+크기: 2026-12-05 CSV(8,508개)로 로컬 PostgreSQL 16에서 재 보니 `products` 테이블+인덱스가 약 10MB였습니다. 무료 500MB에 여유가 큽니다.
+
+## 4. 식품안전나라 API 직접 적재
 
 먼저 외부 API만 확인합니다(DB 쓰기·체크포인트 갱신 없음).
 
@@ -69,7 +102,7 @@ node --env-file-if-exists=.env scripts/sync-mfds.js --service=I0490 --dry-run
 node --env-file-if-exists=.env scripts/sync-mfds.js --service=I0490
 ```
 
-품목제조보고(C002)는 약 **109만 행**입니다. 한 번에 끝내지 말고 나눠서 실행합니다.
+품목제조보고(C002)는 약 **109만 행**이라 전체 적재는 막혀 있습니다(`--max-pages` 없이 실행하면 거부). 서비스 제품은 §4-1로 넣고, C002는 매핑 확인용으로만 일부 넣습니다.
 
 ```sh
 node --env-file-if-exists=.env scripts/sync-mfds.js --service=C002 --max-pages=10 --delay-ms=200
@@ -114,13 +147,14 @@ select report_number, license_number from public.products where report_number li
 
 ## 6. 비용과 한도
 
-- Supabase 무료 티어 데이터베이스는 500MB입니다. C002 전체(약 109만 행, 원재료 문자열 포함)는 인덱스를 합치면 500MB에 가깝거나 넘을 수 있습니다. **우선 `--max-pages`로 1만~5만 행만 넣어 실제 크기를 잰 뒤** 전체 적재 여부를 정하는 편이 안전합니다. 필요하면 원문 컬럼만 남기거나 오래된 보고를 걸러 넣습니다.
+- Supabase 무료 티어 데이터베이스는 500MB입니다. C002 전체(약 109만 행)는 들어가지 않으므로 정리된 제품(약 10MB)만 넣습니다.
+- 무료 프로젝트는 일정 기간 활동이 없으면 일시 중지될 수 있습니다. 공개 서비스로 쓰기 전에 현재 정책을 Supabase 요금 페이지에서 확인하세요.
 - 식품안전나라 OpenAPI 호출 한도는 계정 조건에 따라 다릅니다. 공지와 신청 계정의 조건을 확인하고, `--delay-ms`로 페이지 간격을 둡니다.
 - 적재는 Supabase REST 요청 1회당 최대 1,000행이라 C002 전체는 약 1,100회의 upsert 요청이 됩니다.
 
 ## 7. 보안
 
-- 6개 테이블 모두 RLS를 켜고 정책을 두지 않았습니다. `service_role`만 접근합니다. 앱에서 `anon` 키로 읽게 하려면 필요한 컬럼만 노출하는 정책을 따로 추가합니다.
+- 모든 테이블(002의 `product_categories`, `dataset_meta` 포함) RLS를 켜고 정책을 두지 않았습니다. `service_role`만 접근합니다. 앱에서 `anon` 키로 읽게 하려면 필요한 컬럼만 노출하는 정책을 따로 추가합니다.
 - `watchlists`·`alert_deliveries`의 `user_id`는 인증 도입 전까지 외부 식별자를 문자열로 받습니다. 공개 전에는 Supabase Auth 연동과 사용자별 정책이 필요합니다.
 - `service_role` 키가 브라우저 번들·공개 저장소·로그에 들어가지 않게 합니다. 이 저장소의 기본 앱(`/`, `/demo`)은 Supabase를 호출하지 않습니다.
 
@@ -132,4 +166,6 @@ select report_number, license_number from public.products where report_number li
 - Supabase REST(PostgREST) upsert 동작은 모의 `fetch` 테스트로만 확인했습니다. 실제 프로젝트에서는 `--max-pages=1`로 한 페이지를 넣고 위 확인 쿼리로 중복 여부를 봅니다.
 - I0490 응답에는 회수/판매중지를 나누는 필드가 없어 `event_type`을 `unspecified`로 둡니다. 회수 방법(`RTRVLPLANDOC_RTRVLMTHD`)은 자주 비어 있습니다.
 - `CRET_DTM`의 시간대는 문서로 확인하지 않았습니다. `published_at_text`에 원문을 그대로 둡니다.
-- 식약처 이미지 주소는 `http://`라서 저장하지 않습니다(https만 남김). 앱에서 보여 주려면 별도 판단이 필요합니다.
+- 식약처 회수 이미지 주소는 `http://`라서 저장하지 않습니다(https만 남김). 정리된 제품의 HACCP 이미지(`image_url`, 현재 256개 모두 `http://`)는 원문 그대로 두었고, 앱 CSP가 https만 허용하므로 화면에 쓰려면 별도 판단이 필요합니다.
+- `load:subset`의 실제 Supabase 적재는 아직 돌려 보지 않았습니다. 실제 CSV 8,508행으로 `--dry-run` 검사, 001·002 마이그레이션 적용·재실행, 같은 행을 SQL로 두 번 넣고 이전 회차 삭제까지는 로컬 PostgreSQL 16에서 확인했습니다.
+- HACCP 알레르기 표시(`label_text`, 147개 제품)는 원문입니다. 앱에서 알레르기 판정에 쓰려면 파싱·검증을 먼저 해야 합니다.
