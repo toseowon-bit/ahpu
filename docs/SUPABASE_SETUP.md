@@ -27,7 +27,7 @@
 
 ## 2. 스키마 적용
 
-**SQL Editor**에 `supabase/migrations/001_initial_schema.sql`, 이어서 `002_product_subset.sql` 내용을 차례로 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
+**SQL Editor**에 `supabase/migrations/001_initial_schema.sql`, 이어서 `002_product_subset.sql`, `003_service_role_grants.sql` 내용을 차례로 붙여넣고 실행합니다. 또는 Supabase CLI를 쓴다면 저장소 루트에서:
 
 ```sh
 supabase link --project-ref <project-ref>
