@@ -117,3 +117,28 @@ test('실제 제품 API는 클라이언트별 요청 수를 제한한다', async
   assert.equal(r.headers.get('retry-after'), '5');
  } finally { await new Promise(r => server.close(r)); }
 });
+
+test('관심·최근 목록: id 여러 개를 한 번에, 형식이 틀린 id는 버리고 요청 순서대로 돌려준다', async () => {
+ const UUID2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+ const rest = fakeRest([ROW, {...ROW, id: UUID2, name: '두 번째'}]);
+ const cat = createSupabaseCatalog({rest});
+ assert.deepEqual(await cat.getMany(['p01', 'x)or(1']), []);
+ assert.equal(rest.calls.length, 0);
+ const items = await cat.getMany([UUID2, 'p01', UUID, UUID2]);
+ const call = rest.calls.find(c => c.table === 'products');
+ assert.deepEqual(call.opts.filters, [['id', 'in', `(${UUID2},${UUID})`], ['source', 'eq', 'ahpu:subset']]);
+ assert.deepEqual(items.map(p => p.id), [UUID2, UUID]);
+ assert.equal(items[1].rawMaterials, '쌀가루, 우유'); // 브라우저에서 아이 기준 대조를 하려면 원재료 원문이 필요하다
+});
+
+test('API: /api/products?ids= 는 1~50개만 받는다', async () => {
+ const server = createApp({provider: createSupabaseCatalog({rest: fakeRest()})});
+ await new Promise(r => server.listen(0, '127.0.0.1', r));
+ const base = `http://127.0.0.1:${server.address().port}`;
+ try {
+  const ok = await (await fetch(base + '/api/products?ids=' + UUID)).json();
+  assert.equal(ok.items[0].id, UUID);
+  assert.equal((await fetch(base + '/api/products?ids=')).status, 400);
+  assert.equal((await fetch(base + '/api/products?ids=' + Array(51).fill(UUID).join(','))).status, 400);
+ } finally { await new Promise(r => server.close(r)); }
+});

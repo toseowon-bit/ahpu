@@ -6,6 +6,7 @@
 | --- | --- |
 | `/api/status` | provider, liveVerified=false, snapshotAt=null, notifications=not-implemented |
 | `/api/products?q=우리쌀&manufacturer=햇살` | meta, items: Product[]; 검색 조건 각각 100자 이하 |
+| `/api/products?ids=<id>,<id>` | meta, items: Product[]; 관심 제품·최근 확인용. id 1~50개, 요청 순서대로, 없는 id는 빠짐. Supabase에서는 원재료 원문 포함 |
 | `/api/products/demo-001` | meta, product, safety |
 | `/api/lookup/status` | coupang·materials 각각 `live`/`mock`, validated=false, 쿠팡 파트너스 고지 문구 |
 | `/api/coupang/search?q=쌀과자` | meta{source,validated,disclosure}, items[{productId,name,price,image,url,category,isRocket}]; q 1~50자 |
