@@ -5,6 +5,7 @@ const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const TABLE_RE = /^[a-z][a-z0-9_]*$/;
 const COLUMN_RE = /^[a-z][a-z0-9_]*$/;
 const OPERATORS = new Set(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in']);
+const LOGIC_PARAMS = new Set(['and', 'or']);
 
 export class SupabaseError extends Error {
  constructor(message, {status = null, code = null, table = null, action = null} = {}) {
@@ -68,10 +69,15 @@ export class SupabaseRest {
   return out;
  }
 
- async select(table, {select = '*', filters = [], order = null, limit = null} = {}) {
+ // logic: [['and', '(or(name.ilike.*a*,...))']] 처럼 PostgREST 논리식을 그대로 넘긴다. 값은 호출자가 안전하게 만든다.
+ async select(table, {select = '*', filters = [], logic = [], order = null, limit = null} = {}) {
   assertTable(table);
   const params = [`select=${encodeQueryValue(select === '*' ? '*' : select)}`];
   for (const [column, operator, value] of filters) params.push(`${assertColumn(column)}=${encodeFilter(operator, value)}`);
+  for (const [key, value] of logic) {
+   if (!LOGIC_PARAMS.has(key)) throw new Error(`허용되지 않은 논리 조건입니다: ${key}`);
+   params.push(`${key}=${encodeQueryValue(value)}`);
+  }
   if (order) params.push(`order=${encodeQueryValue(order)}`);
   if (limit != null) params.push(`limit=${Number(limit)}`);
   const data = await this.#request(`${table}?${params.join('&')}`, {method: 'GET', table, action: 'select'});
@@ -153,6 +159,22 @@ export function createSupabaseFromEnv(env = process.env) {
  const missing = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'].filter(k => !env[k]);
  if (missing.length) throw new Error(`${missing.join(', ')} 환경 변수가 필요합니다. docs/SUPABASE_SETUP.md를 보세요.`);
  return new SupabaseRest({url: env.SUPABASE_URL, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY});
+}
+
+// 앱 서버(Vercel)는 읽기 전용 publishable(anon) 키만 쓴다. 004 마이그레이션의 공개 읽기 정책으로 정리된 제품만 읽힌다.
+// secret/service_role 키를 잘못 넣으면 RLS를 우회하므로 거부한다.
+export const READ_KEY_ENV = ['SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_ANON_KEY'];
+export function readKeyFromEnv(env = process.env) {
+ for (const name of READ_KEY_ENV) if (env[name]) return String(env[name]).trim();
+ return '';
+}
+export function createSupabaseReadFromEnv(env = process.env, options = {}) {
+ const key = readKeyFromEnv(env);
+ if (!env.SUPABASE_URL || !key) throw new Error('SUPABASE_URL과 SUPABASE_PUBLISHABLE_KEY 환경 변수가 필요합니다.');
+ if (key.startsWith('sb_secret_') || key === String(env.SUPABASE_SERVICE_ROLE_KEY || '')) {
+  throw new Error('앱 서버에는 secret(service_role) 키가 아니라 publishable 키를 넣어야 합니다.');
+ }
+ return new SupabaseRest({url: env.SUPABASE_URL, serviceRoleKey: key, timeoutMs: 4000, maxAttempts: 2, ...options});
 }
 
 function assertTable(table) {

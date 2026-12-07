@@ -1,5 +1,6 @@
 // 어푸 보호자 앱 — 자녀 알레르기 기준 식품 표시 대조 + 회수·판매중지 확인.
-// 현재는 가상 카탈로그(catalog.js)로 동작한다. 서버 전송 없음, 자녀 정보는 이 기기의 localStorage에만 저장(실패해도 동작).
+// 서버에 Supabase 제품 데이터가 연결되어 있으면 검색·상세는 실제 제품(#/item/<id>)을 쓰고, 아니면 가상 카탈로그(catalog.js)로 동작한다.
+// 관심 제품·최근 확인·회수 화면은 아직 가상 카탈로그 기준이다. 서버 전송 없음, 자녀 정보는 이 기기의 localStorage에만 저장(실패해도 동작).
 
 import {DATA_DATE, ALLERGENS, selectedSummary, CATEGORIES, ICONS, BUNDLES, RECALLS, productById, recallOf, STATUS,
  compareChild, overallStatus, alternativesFor, parseLookup, searchProducts} from './catalog.js';
@@ -57,7 +58,10 @@ function productItem(p, extra = '') {
 // ---------- 화면 ----------
 const screens = {};
 const TAB_OF = {home:'home', search:'search', product:'search', candidates:'search', unregistered:'search', alternatives:'search',
- favorites:'favorites', recalls:'recalls', kids:'kids', 'kid-new':'kids', 'kid-edit':'kids', live:'search'};
+ favorites:'favorites', recalls:'recalls', kids:'kids', 'kid-new':'kids', 'kid-edit':'kids', live:'search', item:'search'};
+
+// 제품 데이터 출처. 서버 /api/status가 supabase라고 알려 줄 때만 실제 제품 검색으로 바꾼다(실패하면 가상 카탈로그 유지).
+let CATALOG = 'demo';
 
 screens.welcome = () => `<div class="welcome card">${seal()}<h1>우리 아이 기준으로<br>식품을 확인해요</h1>
  <ul><li><strong>어푸는 알레르기를 진단하지 않아요.</strong> 의사 진단을 받았거나 식이 제한 중인 0~6세 자녀의 보호자를 위한 앱이에요.</li>
@@ -87,6 +91,7 @@ screens.home = () => {
 };
 
 screens.search = (_, params) => {
+ if (CATALOG === 'supabase') return realSearch(params);
  const q = params.get('q') || '', cat = params.get('cat') || '';
  const items = searchProducts(q, CATEGORIES.includes(cat) ? cat : '');
  const qs = c => '#/search' + (q || c ? '?' + new URLSearchParams({...(q?{q}:{}), ...(c?{cat:c}:{})}) : '');
@@ -257,8 +262,45 @@ async function hydrate() {
   catch (err) { if (el.isConnected) el.innerHTML = `<div class="card warn small mb0">${esc(err.message)}</div>`; }
  }
 }
-function analysisHtml(m) {
- const text = String(m.rawMaterials || '');
+// ---------- 실제 제품(Supabase) 검색·상세 ----------
+const realNotice = '<div class="card soft small">식품안전나라 공개 자료에서 정리한 <strong>영유아·어린이 제품</strong>이에요. 포장지 알레르기 표시는 아직 검증 전이라 <strong>원재료명에서 단어를 찾아</strong> 아이 항목과 대조해요.</div>';
+const realLiveEntry = q => `<a class="card live-entry" href="#/live${q ? '?' + new URLSearchParams({q:q.slice(0,50)}) : ''}"><span class="badge s-info">베타</span><strong>실제 쿠팡 상품에서 찾기</strong><span class="meta">쿠팡 상품을 찾아 식품안전나라 원재료명과 아이 알레르기 항목을 비교해요</span></a>`;
+const realMeta = p => [p.manufacturer || '제조사 정보 없음', p.foodType, p.capacity].filter(Boolean).map(esc).join(' · ');
+function realSearch(params) {
+ const q = (params.get('q') || '').slice(0, 100);
+ return `<div class="page"><h1>제품 검색</h1>${realNotice}
+ <form data-form="search" class="searchbox mt" role="search"><input type="search" name="q" value="${esc(q)}" maxlength="100" enterkeyhint="search" autocomplete="off" placeholder="제품명 또는 제조사" aria-label="제품명 또는 제조사"><button class="btn">검색</button></form>
+ ${q.trim() ? `<div class="mt" data-load="db-search" data-q="${esc(q)}" aria-live="polite"><p class="muted">불러오는 중…</p></div>` : '<p class="hint mt">제품명이나 제조사를 입력해 주세요. 띄어 쓴 단어는 모두 들어 있는 제품을 찾아요.</p>'}
+ ${realLiveEntry(q)}</div>`;
+}
+screens.item = id => `<div class="page"><div class="crumb"><a href="#/search">‹ 검색</a></div>
+ <div data-load="db-product" data-id="${esc(id || '')}" aria-live="polite"><p class="muted">제품 정보를 불러오는 중…</p></div></div>`;
+loaders['db-search'] = async el => {
+ const data = await api('/api/products?' + new URLSearchParams({q:el.dataset.q}));
+ if (!data.items.length) return `<div class="card empty">${seal()}<h3>검색 결과가 없어요</h3><p>어푸 데이터에 아직 없는 제품일 수 있어요. 다른 이름이나 제조사로도 찾아보세요.</p><a class="btn" href="#/unregistered?name=${encodeURIComponent(el.dataset.q)}">이럴 땐 이렇게 확인해요</a></div>`;
+ return `<p class="meta" role="status">${data.items.length}개 제품${data.items.length >= 30 ? ' · 앞의 30개만 보여요. 검색어를 더 자세히 입력해 보세요' : ''}</p>
+ <ul class="plist">${data.items.map(p => `<li><a class="pitem" href="#/item/${encodeURIComponent(p.id)}"><div class="thumb" aria-hidden="true">🍼</div><div class="body"><strong>${esc(p.name)}</strong><div class="meta">${realMeta(p)}</div>${p.categories.length ? `<div class="meta">${p.categories.map(esc).join(' · ')}</div>` : ''}</div><span class="chev" aria-hidden="true">›</span></a></li>`).join('')}</ul>`;
+};
+loaders['db-product'] = async el => {
+ const data = await api('/api/products/' + encodeURIComponent(el.dataset.id));
+ const p = data.product, label = p.allergyLabel || {};
+ document.title = `${p.name} · 어푸`;
+ const {cards, raw} = compareMaterials(p.rawMaterials);
+ const labelHtml = label.text
+  ? `<p class="raw small">${esc(label.text)}</p><p class="hint mb0">HACCP 자료의 표시 원문이에요. <strong>어푸가 검증하지 않았어요.</strong>${label.kind === '없음' ? ' ‘없음’으로 적혀 있어도 혼입 가능성이나 표시 누락이 있을 수 있어 안전하다는 뜻이 아니에요.' : ''} 실제 포장지 표시를 확인하세요.</p>`
+  : '<p class="muted mb0">이 제품은 알레르기 표시 자료가 없어요. <strong>정보가 없다는 것은 안전하다는 뜻이 아니에요.</strong> 포장지를 직접 확인하세요.</p>';
+ return `<div class="product-head"><div class="thumb" aria-hidden="true">🍼</div><div><h1>${esc(p.name)}</h1><p class="meta mb0">${realMeta(p)}</p>${p.categories.length ? `<p class="meta mb0">${p.categories.map(esc).join(' · ')}</p>` : ''}<p class="mt-xs mb0"><span class="badge s-info">실제 데이터 · 알레르기 표시 미검증</span></p></div></div>
+ <section class="card mt"><h2>아이 기준 원재료 확인</h2>${p.rawMaterials ? `<div class="stack">${cards}</div><h3 class="mt">원재료명</h3><p class="raw small">${raw}</p>`
+  : '<div class="card soft mb0"><span class="badge s-info">확인 필요</span><p class="mt mb0">원재료 정보가 없어 <strong>대조할 수 없어요.</strong> 포장지의 원재료명과 알레르기 표시를 직접 확인해 주세요.</p></div>'}</section>
+ <section class="card"><h2>포장지 알레르기 표시</h2>${labelHtml}</section>
+ <section class="card"><h2>회수·판매중지</h2><p class="mb0"><span class="badge s-info">아직 연결 전</span> ${esc(data.safety.coverage)}</p><a class="btn ghost block mt" href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener noreferrer">식품안전나라 열기 ↗</a></section>
+ <section class="card soft"><h2>제품 정보</h2><dl class="kv"><dt>품목제조보고번호</dt><dd>${esc(p.reportNumber || '—')}</dd><dt>업체 인허가번호</dt><dd>${esc(p.licenseNumber || '—')}</dd><dt>바코드</dt><dd>${esc(p.barcodes.join(', ') || '—')}</dd><dt>최종 변경일</dt><dd>${esc(p.changedOn || p.reportedOn || '—')}</dd><dt>자료</dt><dd>${esc(p.originSource || '—')}${p.haccpLinked && p.originSource !== 'HACCP' ? ' + HACCP' : ''}</dd></dl></section>
+ <p class="disclaimer">출처: 식품안전나라 공개 자료(품목제조보고·HACCP)를 어푸가 정리한 값이에요. 제조사가 보고한 원재료라 지금 판매 중인 포장과 다를 수 있고, 복합원재료의 하위 성분이나 혼입 가능성은 들어 있지 않아요. 원재료명에서 찾지 못했다고 들어 있지 않다는 뜻은 아니에요. 자녀 정보는 이 브라우저 안에서만 비교했어요. 섭취 가능 여부는 주치의와 상의하세요.</p>`;
+};
+
+/** 원재료명 원문을 자녀별 알레르기 항목과 단어 대조한다. 판정이 아니라 다시 확인할 단서다. */
+function compareMaterials(rawMaterials) {
+ const text = String(rawMaterials || '');
  const composites = findCompositeIngredients(text);
  const words = [...new Set(S.children.flatMap(c => findAllergenMentions(text, c.allergens, c.custom)).map(x => x.word))].sort((a, b) => b.length - a.length);
  // 원문에서 일치 위치를 찾은 뒤 조각마다 escape한다(escape한 HTML 안에서 찾으면 엔티티가 깨질 수 있음).
@@ -272,6 +314,10 @@ function analysisHtml(m) {
   if (composites.length) return card(c, 'may', '원재료 정보 불완전', `원재료명에서 찾지 못했지만 하위 성분이 공개되지 않은 복합원재료(${composites.map(esc).join(', ')})가 있어 대조할 수 없어요. 포장지 알레르기 표시를 꼭 확인하세요.`);
   return card(c, 'info', '원재료명에서 찾지 못함', '찾지 못했다고 들어 있지 않다는 뜻은 아니에요. 알레르기 표시와 혼입 가능성 문구는 포장지에서 확인하세요.');
  }).join('') : '<p class="muted mb0">등록된 자녀가 없어 비교하지 않았어요.</p><a class="btn block mt" href="#/kid-new">자녀 등록하기</a>';
+ return {cards, raw};
+}
+function analysisHtml(m) {
+ const {cards, raw} = compareMaterials(m.rawMaterials);
  return `<h2>2. 아이 기준 원재료 확인</h2><div class="stack">${cards}</div>
  <dl class="kv mt"><dt>선택한 제품</dt><dd>${esc(m.name)} (${esc(m.maker || '제조사 정보 없음')})</dd><dt>품목제조번호</dt><dd>${esc(m.reportNo || '—')}</dd><dt>최종 변경일</dt><dd>${esc(m.changedAt || m.reportedAt || '—')}</dd></dl>
  <h3 class="mt">원재료명</h3><p class="raw small">${raw}</p>
@@ -388,3 +434,11 @@ window.addEventListener('hashchange', () => {
  lastPath = p;
 });
 route();
+// 서버가 실제 제품 데이터(Supabase)를 쓰는지 확인한다. 서버 API가 없거나 실패하면 가상 카탈로그 그대로 둔다.
+fetch('/api/status', {headers:{Accept:'application/json'}}).then(r => r.ok ? r.json() : null).then(st => {
+ if (st?.provider !== 'supabase') return;
+ CATALOG = 'supabase';
+ const note = document.querySelector('.data-note');
+ if (note) note.innerHTML = '검색 제품은 <strong>식품안전나라 공개 자료</strong>예요. 알레르기 표시는 검증 전이고, 홈·관심·회수 화면은 아직 <strong>가상 사례</strong>예요. 포장지를 꼭 확인하세요.';
+ if (document.body.dataset.screen === 'search') route();
+}).catch(() => {});

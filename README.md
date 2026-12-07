@@ -119,4 +119,6 @@ docs/                       아키텍처·API·검증 및 개발 순서
 
 Vercel에서 GitHub의 `toseowon-bit/ahpu` 저장소를 Import하고 프로젝트 루트를 저장소 최상위(`./`)로 설정합니다. Framework는 Other이며 빌드 명령 없음, Output Directory는 public입니다. 설정은 vercel.json에 포함되어 있습니다. 기본 demo 모드에는 환경변수나 API 키가 필요하지 않습니다.
 
+실제 제품(Supabase)을 쓰려면 Vercel 환경 변수에 `SUPABASE_URL`과 읽기 전용 `SUPABASE_PUBLISHABLE_KEY`를 넣고 다시 배포합니다(먼저 `004_public_read_products.sql` 실행). 그러면 제품 검색·상세가 정리된 실제 제품 약 8,500개를 씁니다. secret 키는 Vercel에 넣지 않습니다. 자세한 절차는 [Supabase 설정](docs/SUPABASE_SETUP.md#앱에서-실제-제품-읽기-vercel)에 있습니다.
+
 배포 후 `/`, `/api/status`, `/api/products?q=우리쌀`, `/api/products/demo-001`, `/api/recalls` 및 관심 제품 저장을 확인하세요. Vercel 함수의 실제 번들링·라우팅과 브라우저 동작은 원격 배포 후 확인해야 합니다. 관심 제품 저장은 배포 URL별 브라우저 저장소에 남으며 localhost의 저장 내용은 이전되지 않습니다.
