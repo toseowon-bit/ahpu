@@ -14,5 +14,5 @@ export function createDemoProvider() {
  return {kind:'demo',async search({q='',manufacturer=''}) {
    const {normalize} = await import('../matching.js');
    return products.filter(p => normalize(p.name+' '+p.manufacturer).includes(normalize(q)) && normalize(p.manufacturer).includes(normalize(manufacturer)));
- },async getProduct(id){return products.find(p=>p.id===id) ?? null;},async listEvents(){return events;}};
+ },async getProduct(id){return products.find(p=>p.id===id) ?? null;},async getMany(ids=[]){return [...new Set(ids)].map(id=>products.find(p=>p.id===id)).filter(Boolean);},async listEvents(){return events;}};
 }

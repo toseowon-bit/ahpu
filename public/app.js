@@ -1,6 +1,6 @@
 // 어푸 보호자 앱 — 자녀 알레르기 기준 식품 표시 대조 + 회수·판매중지 확인.
 // 서버에 Supabase 제품 데이터가 연결되어 있으면 검색·상세는 실제 제품(#/item/<id>)을 쓰고, 아니면 가상 카탈로그(catalog.js)로 동작한다.
-// 관심 제품·최근 확인·회수 화면은 아직 가상 카탈로그 기준이다. 서버 전송 없음, 자녀 정보는 이 기기의 localStorage에만 저장(실패해도 동작).
+// 실제 제품 모드에서는 관심 제품·최근 확인도 실제 제품 id를 이 기기에 저장하고, 보여 줄 때 서버에서 최신 정보를 다시 불러온다. 회수 화면은 아직 가상 카탈로그 기준이다. 서버 전송 없음, 자녀 정보는 이 기기의 localStorage에만 저장(실패해도 동작).
 
 import {DATA_DATE, ALLERGENS, selectedSummary, CATEGORIES, ICONS, BUNDLES, RECALLS, productById, recallOf, STATUS,
  compareChild, overallStatus, alternativesFor, parseLookup, searchProducts} from './catalog.js';
@@ -11,6 +11,8 @@ const STORE_KEY = 'ahpu-app-v1';
 const MAX_CHILDREN = 6;
 
 // ---------- 상태 (저장값은 신뢰하지 않고 형식을 다시 확인한다) ----------
+// 실제 제품(Supabase) id는 UUID다. 가상 카탈로그 id(p01 등)와 겹치지 않는다.
+const isReal = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 const blank = () => ({consent:false, children:[], favorites:[], history:[]});
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 function sanitize(raw) {
@@ -23,7 +25,8 @@ function sanitize(raw) {
   .map(c => ({id:str(c.id,24), alias:str(c.alias.trim(),10), age:Math.min(6,Math.max(0,Math.trunc(Number(c.age))||0)),
    allergens:(Array.isArray(c.allergens)?c.allergens:[]).filter(a => ALLERGENS.includes(a)),
    custom:(Array.isArray(c.custom)?c.custom:[]).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0,20)).slice(0,5)}));
- const items = list => (Array.isArray(list)?list:[]).filter(x => x && productById(x.pid) && typeof x.at === 'string').map(x => ({pid:x.pid, at:x.at.slice(0,10)}));
+ const items = list => (Array.isArray(list)?list:[]).filter(x => x && (productById(x.pid) || isReal(x.pid)) && typeof x.at === 'string')
+  .map(x => ({pid:x.pid, at:x.at.slice(0,10), ...(isReal(x.pid) ? {name:str(x.name,100)} : {})}));
  s.favorites = items(raw.favorites);
  s.history = items(raw.history).slice(0, 20);
  return s;
@@ -44,6 +47,9 @@ const ageText = c => `만 ${c.age}세`;
 const allergyText = c => [...c.allergens, ...c.custom].join(' · ') || '등록 항목 없음';
 const isFav = pid => S.favorites.some(f => f.pid === pid);
 const overall = pid => overallStatus(pid, S.children);
+// 지금 데이터 출처에 맞는 저장 항목만 보여 준다(실제 제품 모드 ↔ 가상 카탈로그 모드의 기록이 섞여 있을 수 있음).
+const mine = list => list.filter(x => CATALOG === 'supabase' ? isReal(x.pid) : !!productById(x.pid));
+const remember = (pid, name) => { if (S.history[0]?.pid === pid) return; S.history = [{pid, at:today(), ...(isReal(pid) ? {name:str(name,100)} : {})}, ...S.history.filter(h => h.pid !== pid)].slice(0, 20); save(); };
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
 function toast(msg) { const el = document.createElement('div'); el.textContent = msg; $('#toast').append(el); setTimeout(() => el.remove(), 3000); }
 const disclaimer = (extra = '') => `<p class="disclaimer">어푸는 알레르기를 진단하거나 섭취 가능 여부를 판단하지 않습니다. 다시 확인할 항목을 보여줄 뿐이며 안전을 보증하지 않습니다. 구매·섭취 전 실제 포장지 표시를 직접 확인하세요. ${extra}</p>`;
@@ -72,7 +78,11 @@ screens.welcome = () => `<div class="welcome card">${seal()}<h1>우리 아이 �
  <button class="btn block">시작하기</button></form></div>`;
 
 screens.home = () => {
- const recent = S.history.slice(0, 5).map(h => productById(h.pid));
+ const real = CATALOG === 'supabase';
+ const hist = mine(S.history).slice(0, 5), favs = mine(S.favorites);
+ const recent = real ? [] : hist.map(h => productById(h.pid));
+ const recentHtml = real ? (hist.length ? realList(hist) : '')
+  : recent.length ? `<ul class="plist mt">${recent.map(p => productItem(p)).join('')}</ul>` : '';
  const kids = S.children.length
   ? `<div class="kids-strip">${S.children.map(c => `<a class="kid-chip" href="#/kids"><div class="thumb" aria-hidden="true">${esc(c.alias[0])}</div><div><strong>${esc(c.alias)}</strong><div class="meta">${esc(allergyText(c))}</div></div></a>`).join('')}</div>`
   : `<div class="card notice mb0"><h3>자녀를 먼저 등록해 주세요</h3><p class="small">알레르기 항목을 등록하면 제품 표시를 아이 기준으로 대조해 드려요.</p><a class="btn block" href="#/kid-new">자녀 등록하기</a></div>`;
@@ -80,14 +90,14 @@ screens.home = () => {
  <section class="hero">${seal('seal seal-hero')}<h1>먹기 전에,<br>한 번 더 확인해요</h1>
   <form data-form="lookup" role="search"><label for="q" class="small">제품명 검색 또는 쿠팡 상품 링크 붙여넣기</label>
   <div class="searchbox"><input type="search" id="q" name="q" required maxlength="200" enterkeyhint="search" autocomplete="off" placeholder="예: 쌀과자, 진밥"><button class="btn">확인</button></div></form>
-  <div class="examples" aria-label="예시 입력"><button type="button" data-act="fill" data-v="쌀과자">쌀과자</button><button type="button" data-act="fill" data-v="https://www.coupang.com/vp/products/1001">쿠팡 링크 예시</button><button type="button" data-act="fill" data-v="https://www.coupang.com/vp/products/2002">묶음 상품 예시</button></div>
+  <div class="examples" aria-label="예시 입력"><button type="button" data-act="fill" data-v="쌀과자">쌀과자</button>${real ? '<button type="button" data-act="fill" data-v="진밥">진밥</button><button type="button" data-act="fill" data-v="치즈">치즈</button>' : '<button type="button" data-act="fill" data-v="https://www.coupang.com/vp/products/1001">쿠팡 링크 예시</button><button type="button" data-act="fill" data-v="https://www.coupang.com/vp/products/2002">묶음 상품 예시</button>'}</div>
  </section>
  <section class="card"><div class="between"><h2 class="mb0">우리 아이</h2><a class="small" href="#/kids">관리</a></div><div class="mt">${kids}</div></section>
- <section class="card"><div class="between"><h2 class="mb0">최근 확인한 제품</h2>${S.favorites.length ? `<a class="small" href="#/favorites">관심 제품 ${S.favorites.length}개</a>` : ''}</div>
-  ${recent.length ? `<ul class="plist mt">${recent.map(p => productItem(p)).join('')}</ul>` : '<p class="muted small mt mb0">아직 확인한 제품이 없어요. 위에서 제품명을 검색해 보세요.</p>'}</section>
+ <section class="card"><div class="between"><h2 class="mb0">최근 확인한 제품</h2>${favs.length ? `<a class="small" href="#/favorites">관심 제품 ${favs.length}개</a>` : ''}</div>
+  ${recentHtml || '<p class="muted small mt mb0">아직 확인한 제품이 없어요. 위에서 제품명을 검색해 보세요.</p>'}</section>
  <section class="card soft"><div class="between"><h2 class="mb0">최근 회수·판매중지</h2><a class="small" href="#/recalls">전체 보기</a></div>
-  <ul class="plist mt">${RECALLS.slice(0,2).map(r => productItem(productById(r.pid), ` · ${r.type} ${r.date}`)).join('')}</ul></section>
- ${storageWarn()}${disclaimer(`데이터 기준일 ${DATA_DATE}.`)}</div>`;
+  ${real ? '<p class="muted small mt mb0">회수·판매중지 공고는 회수 정보 화면에서 확인해 주세요.</p>' : `<ul class="plist mt">${RECALLS.slice(0,2).map(r => productItem(productById(r.pid), ` · ${r.type} ${r.date}`)).join('')}</ul>`}</section>
+ ${storageWarn()}${disclaimer(real ? '' : `데이터 기준일 ${DATA_DATE}.`)}</div>`;
 };
 
 screens.search = (_, params) => {
@@ -124,7 +134,7 @@ screens.unregistered = (_, params) => `<div class="page"><div class="crumb"><a h
 screens.product = pid => {
  const p = productById(pid);
  if (!p) return screens.unregistered(null, new URLSearchParams());
- if (S.history[0]?.pid !== pid) { S.history = [{pid, at:today()}, ...S.history.filter(h => h.pid !== pid)].slice(0, 20); save(); }
+ remember(pid);
  const rc = recallOf(pid);
  const rows = S.children.map(c => ({c, r:compareChild(p, c)}));
  const anyHit = rows.some(x => x.r.key === 'match' || x.r.key === 'may');
@@ -160,6 +170,7 @@ screens.alternatives = pid => {
 };
 
 screens.favorites = (_, params) => {
+ if (CATALOG === 'supabase') return realFavorites(params);
  const f = params.get('f') || '';
  const filters = [['','전체'],['match','알레르기 성분 함유'],['may','혼입 주의'],['recall','회수·판매중지'],['info','확인 필요'],['na','직접 등록 항목'],['none','등록 성분 확인되지 않음']];
  const items = S.favorites.filter(x => !f || overall(x.pid) === f);
@@ -285,17 +296,65 @@ loaders['db-product'] = async el => {
  const data = await api('/api/products/' + encodeURIComponent(el.dataset.id));
  const p = data.product, label = p.allergyLabel || {};
  document.title = `${p.name} · 어푸`;
+ if (isReal(p.id)) remember(p.id, p.name);
  const {cards, raw} = compareMaterials(p.rawMaterials);
  const labelHtml = label.text
   ? `<p class="raw small">${esc(label.text)}</p><p class="hint mb0">HACCP 자료의 표시 원문이에요. <strong>어푸가 검증하지 않았어요.</strong>${label.kind === '없음' ? ' ‘없음’으로 적혀 있어도 혼입 가능성이나 표시 누락이 있을 수 있어 안전하다는 뜻이 아니에요.' : ''} 실제 포장지 표시를 확인하세요.</p>`
   : '<p class="muted mb0">이 제품은 알레르기 표시 자료가 없어요. <strong>정보가 없다는 것은 안전하다는 뜻이 아니에요.</strong> 포장지를 직접 확인하세요.</p>';
  return `<div class="product-head"><div class="thumb" aria-hidden="true">🍼</div><div><h1>${esc(p.name)}</h1><p class="meta mb0">${realMeta(p)}</p>${p.categories.length ? `<p class="meta mb0">${p.categories.map(esc).join(' · ')}</p>` : ''}<p class="mt-xs mb0"><span class="badge s-info">실제 데이터 · 알레르기 표시 미검증</span></p></div></div>
+ <div class="row mt"><button type="button" class="btn ghost sm fav-btn" data-act="fav" data-pid="${esc(p.id)}" data-name="${esc(p.name)}" aria-pressed="${isFav(p.id)}">${isFav(p.id) ? '♥ 관심 제품' : '♡ 관심 제품 저장'}</button></div>
  <section class="card mt"><h2>아이 기준 원재료 확인</h2>${p.rawMaterials ? `<div class="stack">${cards}</div><h3 class="mt">원재료명</h3><p class="raw small">${raw}</p>`
   : '<div class="card soft mb0"><span class="badge s-info">확인 필요</span><p class="mt mb0">원재료 정보가 없어 <strong>대조할 수 없어요.</strong> 포장지의 원재료명과 알레르기 표시를 직접 확인해 주세요.</p></div>'}</section>
  <section class="card"><h2>포장지 알레르기 표시</h2>${labelHtml}</section>
  <section class="card"><h2>회수·판매중지</h2><p class="mb0"><span class="badge s-info">아직 연결 전</span> ${esc(data.safety.coverage)}</p><a class="btn ghost block mt" href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener noreferrer">식품안전나라 열기 ↗</a></section>
  <section class="card soft"><h2>제품 정보</h2><dl class="kv"><dt>품목제조보고번호</dt><dd>${esc(p.reportNumber || '—')}</dd><dt>업체 인허가번호</dt><dd>${esc(p.licenseNumber || '—')}</dd><dt>바코드</dt><dd>${esc(p.barcodes.join(', ') || '—')}</dd><dt>최종 변경일</dt><dd>${esc(p.changedOn || p.reportedOn || '—')}</dd><dt>자료</dt><dd>${esc(p.originSource || '—')}${p.haccpLinked && p.originSource !== 'HACCP' ? ' + HACCP' : ''}</dd></dl></section>
  <p class="disclaimer">출처: 식품안전나라 공개 자료(품목제조보고·HACCP)를 어푸가 정리한 값이에요. 제조사가 보고한 원재료라 지금 판매 중인 포장과 다를 수 있고, 복합원재료의 하위 성분이나 혼입 가능성은 들어 있지 않아요. 원재료명에서 찾지 못했다고 들어 있지 않다는 뜻은 아니에요. 자녀 정보는 이 브라우저 안에서만 비교했어요. 섭취 가능 여부는 주치의와 상의하세요.</p>`;
+};
+
+// ---------- 실제 제품 관심 목록·최근 확인 ----------
+// 이 기기에는 제품 id·저장일·이름(불러오기 실패 시 표시용)만 두고, 화면을 열 때마다 서버에서 최신 원재료를 받아 아이 기준으로 다시 대조한다.
+const REAL_STATUS = {
+ match:{label:'원재료명에서 발견', cls:'s-match', rank:4},
+ may:{label:'원재료 정보 불완전', cls:'s-may', rank:3},
+ info:{label:'원재료명에서 찾지 못함', cls:'s-info', rank:2},
+ nodata:{label:'원재료 정보 없음', cls:'s-info', rank:1},
+ nokid:{label:'자녀 미등록 · 대조 안 함', cls:'s-info', rank:0},
+ gone:{label:'데이터에서 찾지 못함', cls:'s-unreg', rank:0}
+};
+/** 등록한 모든 자녀 중 가장 주의가 필요한 원재료 대조 결과. 판정이 아니라 다시 확인할 단서다. */
+function realStatus(rawMaterials) {
+ const text = String(rawMaterials || '');
+ if (!text.trim()) return 'nodata';
+ if (!S.children.length) return 'nokid';
+ if (S.children.some(c => findAllergenMentions(text, c.allergens, c.custom).length)) return 'match';
+ return findCompositeIngredients(text).length ? 'may' : 'info';
+}
+const realBadge = key => `<span class="badge ${REAL_STATUS[key].cls}">${REAL_STATUS[key].label}</span>`;
+const realList = (list, f = '', showAt = false) => `<div class="mt" data-load="db-list" data-ids="${esc(list.map(x => x.pid).join(','))}" data-f="${esc(f)}"${showAt ? ' data-show-at="1"' : ''} aria-live="polite">
+ <ul class="plist">${list.map(x => `<li><a class="pitem" href="#/item/${encodeURIComponent(x.pid)}"><div class="thumb" aria-hidden="true">🍼</div><div class="body"><strong>${esc(x.name || '제품')}</strong><div class="meta">불러오는 중…</div></div><span class="chev" aria-hidden="true">›</span></a></li>`).join('')}</ul></div>`;
+function realFavorites(params) {
+ const favs = mine(S.favorites);
+ const f = own(REAL_STATUS, params.get('f') || '') ? params.get('f') : '';
+ const filters = [['','전체'],['match','원재료명에서 발견'],['may','원재료 정보 불완전'],['info','원재료명에서 찾지 못함'],['nodata','원재료 정보 없음']];
+ return `<div class="page"><h1>관심 제품</h1><p class="lead">저장한 제품을 열 때마다 최신 원재료 자료로 아이 기준을 다시 확인해요.</p>
+ ${favs.length ? `<nav class="chips" aria-label="상태">${filters.map(([k, l]) => `<a class="chip ${k===f?'on':''}" href="#/favorites${k?'?f='+k:''}" ${k===f?'aria-current="true"':''}>${l}</a>`).join('')}</nav>${realList(favs, f, true)}`
+  : `<div class="card empty">${seal()}<h3>저장한 제품이 없어요</h3><p>제품 화면에서 ♡ 관심 제품 저장을 눌러 주세요.</p><a class="btn" href="#/search">제품 검색</a></div>`}
+ ${storageWarn()}<p class="disclaimer">상태는 식품안전나라 원재료명에서 아이 알레르기 항목 단어를 찾은 결과예요. 판정이 아니며 알레르기 표시·혼입 가능성은 들어 있지 않아요. 회수·판매중지 정보는 아직 이 목록에 반영되지 않아요. 구매·섭취 전 포장지를 확인하세요.</p></div>`;
+}
+loaders['db-list'] = async el => {
+ const ids = el.dataset.ids.split(',').filter(isReal);
+ const f = el.dataset.f || '';
+ const saved = new Map([...S.favorites, ...S.history].filter(x => isReal(x.pid)).map(x => [x.pid, x]));
+ const favAt = new Map(S.favorites.map(x => [x.pid, x.at]));
+ const items = ids.length ? (await api('/api/products?' + new URLSearchParams({ids:ids.join(',')}))).items : [];
+ const byId = new Map(items.map(p => [p.id, p]));
+ const rows = ids.map(id => { const p = byId.get(id); return {id, p, st: p ? realStatus(p.rawMaterials) : 'gone'}; }).filter(r => !f || r.st === f);
+ if (!rows.length) return `<div class="card empty">${seal()}<h3>해당 상태의 제품이 없어요</h3><p>다른 상태를 골라 보세요.</p></div>`;
+ return `<ul class="plist">${rows.map(({id, p, st}) => {
+  const at = favAt.get(id);
+  const meta = p ? realMeta(p) + (at && el.dataset.showAt ? ` · 저장 ${esc(at)}` : '') : '어푸 데이터에서 빠진 제품이에요. 포장지를 직접 확인해 주세요.';
+  return `<li><a class="pitem" href="#/item/${encodeURIComponent(id)}"><div class="thumb" aria-hidden="true">🍼</div><div class="body"><strong>${esc(p?.name || saved.get(id)?.name || '제품')}</strong><div class="meta">${meta}</div><div class="mt-xs">${realBadge(st)}</div></div><span class="chev" aria-hidden="true">›</span></a></li>`;
+ }).join('')}</ul>`;
 };
 
 /** 원재료명 원문을 자녀별 알레르기 항목과 단어 대조한다. 판정이 아니라 다시 확인할 단서다. */
@@ -339,11 +398,13 @@ function confirmDialog(title, text, label, fn) {
 const actions = {
  fill: el => { const i = $('#q'); i.value = el.dataset.v; i.focus(); },
  fav: el => {
-  const pid = el.dataset.pid;
-  if (!productById(pid)) return;
+  const pid = el.dataset.pid, real = isReal(pid);
+  if (!real && !productById(pid)) return;
   const on = !isFav(pid);
-  S.favorites = on ? [{pid, at:today()}, ...S.favorites] : S.favorites.filter(f => f.pid !== pid);
-  save(); toast(on ? '관심 제품에 저장했어요' : '관심 제품에서 뺐어요'); route();
+  S.favorites = on ? [{pid, at:today(), ...(real ? {name:str(el.dataset.name, 100)} : {})}, ...S.favorites] : S.favorites.filter(f => f.pid !== pid);
+  save(); toast(on ? '관심 제품에 저장했어요' : '관심 제품에서 뺐어요');
+  // 실제 제품 상세는 다시 불러오지 않고 버튼만 바꾼다(서버 요청을 아낀다).
+  if (real) { el.setAttribute('aria-pressed', String(on)); el.textContent = on ? '♥ 관심 제품' : '♡ 관심 제품 저장'; } else route();
  },
  'del-kid': el => {
   const c = S.children.find(x => x.id === el.dataset.id); if (!c) return;
@@ -382,6 +443,8 @@ const forms = {
  lookup: fd => {
   const r = parseLookup(fd.get('q'));
   if (r.kind === 'query') return go('/search?' + new URLSearchParams({q:r.q}));
+  // 실제 제품 모드에서는 쿠팡 링크를 가상 카탈로그와 맞추지 않는다(가상 제품으로 연결되면 오해를 준다).
+  if (CATALOG === 'supabase' && r.kind !== 'invalid' && r.kind !== 'not-coupang') { toast('쿠팡 링크는 ‘실제 쿠팡 검색’에서 상품명으로 찾아 주세요'); return go('/live'); }
   if (r.kind === 'product') return go('/product/' + r.pid);
   if (r.kind === 'bundle') return go('/candidates/' + r.id);
   if (r.kind === 'invalid') return toast('링크 형식을 확인해 주세요');
@@ -433,12 +496,15 @@ window.addEventListener('hashchange', () => {
  if (p !== lastPath) { window.scrollTo(0, 0); $('#main').focus({preventScroll:true}); }
  lastPath = p;
 });
-route();
-// 서버가 실제 제품 데이터(Supabase)를 쓰는지 확인한다. 서버 API가 없거나 실패하면 가상 카탈로그 그대로 둔다.
+// 서버가 실제 제품 데이터(Supabase)를 쓰는지 먼저 확인하고 첫 화면을 그린다(가상 제품이 잠깐 보였다 바뀌지 않게).
+// 서버 API가 없거나 실패하면 가상 카탈로그 그대로 둔다. 응답이 늦으면 가상 화면을 먼저 그리고, 실제 데이터로 확인되면 다시 그린다.
+let routed = false;
+const firstRoute = () => { if (!routed) { routed = true; route(); } };
+const statusTimer = setTimeout(firstRoute, 1500);
 fetch('/api/status', {headers:{Accept:'application/json'}}).then(r => r.ok ? r.json() : null).then(st => {
  if (st?.provider !== 'supabase') return;
  CATALOG = 'supabase';
  const note = document.querySelector('.data-note');
- if (note) note.innerHTML = '검색 제품은 <strong>식품안전나라 공개 자료</strong>예요. 알레르기 표시는 검증 전이고, 홈·관심·회수 화면은 아직 <strong>가상 사례</strong>예요. 포장지를 꼭 확인하세요.';
- if (document.body.dataset.screen === 'search') route();
-}).catch(() => {});
+ if (note) note.innerHTML = '제품은 <strong>식품안전나라 공개 자료</strong>예요. 알레르기 표시는 검증 전이고, 회수 화면은 아직 <strong>가상 사례</strong>예요. 포장지를 꼭 확인하세요.';
+ if (routed && ['search', 'home', 'favorites'].includes(document.body.dataset.screen)) route();
+}).catch(() => {}).finally(() => { clearTimeout(statusTimer); firstRoute(); });
