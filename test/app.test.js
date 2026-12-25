@@ -23,7 +23,7 @@ test('app.js가 import하는 모듈은 서버 허용 목록에 있다', () => {
  const src = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
  const imports = [...src.matchAll(/from '\.\/([\w.-]+\.js)'/g)].map(m => m[1]);
  assert.deepEqual(imports.sort(), ['allergen-keywords.js', 'catalog.js', 'route.js']);
- for (const f of ['app.js', 'styles.css', ...imports]) assert.ok(assets['/' + f], f);
+ for (const f of ['app.js', 'tokens.css', 'styles.css', ...imports]) assert.ok(assets['/' + f], f);
 });
 
 test('모바일 입력창은 16px 이상이라 iOS에서 확대되지 않는다', () => {
