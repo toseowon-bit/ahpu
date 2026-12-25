@@ -6,14 +6,14 @@ import {fileURLToPath} from 'node:url';
 const src = new URL('../public/', import.meta.url);
 const out = new URL('../dist/demo-static/', import.meta.url);
 // index.html 외에 함께 올릴 파일. demo.js가 import하는 모듈도 여기에 있어야 한다(test/demo.test.js가 확인).
-export const STATIC_FILES = ['demo.css', 'demo.js', 'allergen-keywords.js', 'route.js', 'catalog.js'];
+export const STATIC_FILES = ['tokens.css', 'demo.css', 'demo.js', 'allergen-keywords.js', 'route.js', 'catalog.js'];
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https://*.coupangcdn.com; base-uri 'none'; form-action 'self'";
 
 export async function build() {
  await rm(out, {recursive: true, force: true});
  await mkdir(out, {recursive: true});
  let html = await readFile(new URL('demo.html', src), 'utf8');
- for (const f of ['demo.css', 'demo.js']) {
+ for (const f of ['tokens.css', 'demo.css', 'demo.js']) {
   if (!html.includes(`"/${f}"`)) throw new Error(`demo.html에서 /${f} 참조를 찾지 못했습니다.`);
   html = html.replace(`"/${f}"`, `"./${f}"`);
  }
