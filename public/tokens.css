@@ -1,0 +1,117 @@
+/* 어푸 공통 디자인 토큰. 앱·랜딩·데모가 이 파일을 먼저 읽고, 페이지 CSS는 var()만 쓴다.
+   간격은 4px 격자(Carbon·Fluent·Atlassian), 화면 여백·브레이크포인트는 Material 3,
+   터치·세이프 에어리어는 Apple HIG를 따른다. 자세한 규칙은 저장소 루트 DESIGN.md. */
+:root {
+  /* 색 — 기존 브랜드 값을 유지한다 */
+  --blue: #1f6bff;
+  --blue-deep: #1450d6;
+  --blue-soft: #e8f0ff;
+  --ink: #1b1e25;
+  --ink-2: #4a505c;
+  --ink-3: #8a919d;
+  --gray: #f4f5f7;
+  --line: #e6e8ec;
+  --white: #fff;
+  --ok: #12a37a;
+  --ok-soft: #e3f6ef;
+  --ok-ink: #0c7a5b;
+  --warn: #e08a00;
+  --warn-soft: #fff1d6;
+  --warn-ink: #b36b00;
+  --alert: #e5483b;
+  --alert-soft: #fde8e6;
+  --alert-ink: #b42f24;
+  --alert-deep: #c93a2e;
+  --violet: #7d6bc0;
+  --violet-soft: #ece8f6;
+  --violet-ink: #4f3f86;
+  --recall-ink: #2f2558;
+  --hero-ink: #174bd0;
+
+  /* 서체 */
+  --font: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font-num: 'Outfit', 'Noto Sans KR', sans-serif;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-base: 15px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 20px;
+  --text-3xl: 24px;
+  --text-4xl: 28px;
+  --text-5xl: 32px;
+  --leading: 1.6;
+  --leading-tight: 1.3;
+  --weight-regular: 400;
+  --weight-bold: 700;
+  --weight-black: 900;
+
+  /* 간격 스케일 (4px 격자) */
+  --space-0: 0px;
+  --space-025: 2px;
+  --space-050: 4px;
+  --space-075: 6px;
+  --space-100: 8px;
+  --space-150: 12px;
+  --space-200: 16px;
+  --space-250: 20px;
+  --space-300: 24px;
+  --space-400: 32px;
+  --space-500: 40px;
+  --space-600: 48px;
+  --space-800: 64px;
+  --space-1000: 80px;
+
+  /* 모서리 */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-2xl: 28px;
+  --radius-pill: 999px;
+
+  /* 컨트롤 크기 — Apple HIG 44pt, 입력 16px(iOS 확대 방지) */
+  --touch: 44px;
+  --control-h: 48px;
+  --control-h-lg: 52px;
+  --icon-sm: 24px;
+  --icon-md: 32px;
+  --thumb: 48px;
+  --thumb-lg: 56px;
+  --avatar: 40px;
+  --nav-h: 64px;
+  --tabbar-h: 64px;
+  --focus: 3px;
+
+  /* 레이아웃 */
+  --gutter: var(--space-200);
+  --page-max: 760px;
+  --page-max-wide: 860px;
+  --content-max: 1120px;
+  --layout-max: 1280px;
+  --sidebar-w: 248px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+
+  /* 그림자·모션 */
+  --shadow: 0 1px 0 var(--line), 0 6px 16px rgba(20, 30, 60, 0.04);
+  --shadow-lg: 0 10px 28px rgba(20, 30, 60, 0.22);
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --hero-bg: radial-gradient(900px 520px at 85% 0%, rgba(120, 175, 255, 0.55), transparent 60%),
+    radial-gradient(700px 480px at 0% 100%, rgba(10, 60, 190, 0.6), transparent 60%),
+    linear-gradient(160deg, #2f7bff 0%, #1f5cf0 55%, #174bd0 100%);
+  color-scheme: light;
+}
+
+/* Material 3: compact 16dp, medium 이상 24dp. 큰 데스크톱은 32dp. */
+@media (min-width: 600px) {
+  :root { --gutter: var(--space-300); }
+}
+@media (min-width: 1200px) {
+  :root { --gutter: var(--space-400); }
+}

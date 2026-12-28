@@ -5,7 +5,7 @@ let server,base;
 before(async()=>{server=createApp();await new Promise(r=>server.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${server.address().port}`;});
 after(()=>new Promise(r=>server.close(r)));
 test('데모 화면과 자산을 제공하고 가상 데이터임을 알린다',async()=>{
- for (const [path,type] of [['/demo','text/html'],['/demo.html','text/html'],['/demo.js','text/javascript'],['/demo.css','text/css']]) {
+ for (const [path,type] of [['/demo','text/html'],['/demo.html','text/html'],['/demo.js','text/javascript'],['/demo.css','text/css'],['/tokens.css','text/css']]) {
   const r=await fetch(base+path);assert.equal(r.status,200,path);assert.match(r.headers.get('content-type'),new RegExp(type));
   assert.match(r.headers.get('content-security-policy'),/script-src 'self'/);
  }
@@ -23,7 +23,7 @@ test('demo.js가 import하는 모듈은 서버 허용 목록과 정적 빌드에
  const {STATIC_FILES} = await import('../scripts/build-demo-static.js');
  const imports = [...readFileSync(new URL('../public/demo.js', import.meta.url), 'utf8').matchAll(/from '\.\/([\w.-]+\.js)'/g)].map(m => m[1]);
  assert.ok(imports.length >= 2);
- for (const f of ['demo.js', 'demo.css', ...imports]) {
+ for (const f of ['demo.js', 'demo.css', 'tokens.css', ...imports]) {
   assert.ok(assets['/' + f], `server allow-list missing ${f}`);
   assert.ok(STATIC_FILES.includes(f), `static build missing ${f}`);
  }

@@ -15,9 +15,11 @@ npm start
 
 http://127.0.0.1:3000 접속. 개발 중 자동 재시작은 `npm run dev`, 검증은 `npm run check`입니다. 설정이 필요하면 `.env.example`을 `.env`로 복사하세요. 기본은 로컬 접속만 허용합니다. 외부 환경에서는 HOST, PORT 및 HTTPS 프록시를 별도 설정하세요.
 
+화면 레이아웃·간격·토큰 규칙은 [DESIGN.md](DESIGN.md)와 `public/tokens.css`를 따릅니다. 프론트엔드를 고칠 때는 `.cursor/skills/frontend-design/SKILL.md`의 읽기 → 렌더링·스크린샷 → 수정 후 재검증 절차를 지킵니다.
+
 ## 보호자 앱 (`/`)
 
-`npm start` 후 http://127.0.0.1:3000 접속. 휴대폰 우선의 반응형 웹입니다. 휴대폰·태블릿(900px 미만)에서는 하단 탭바, PC에서는 상단 메뉴를 씁니다. 320px 폭부터 가로 스크롤 없이 동작하고, 터치 영역은 44px 이상, 입력창은 16px(iOS 확대 방지)이며 노치·홈 인디케이터 안전 영역을 반영합니다.
+`npm start` 후 http://127.0.0.1:3000 접속. 휴대폰 우선의 반응형 웹입니다. 휴대폰·태블릿(900px 미만)에서는 하단 탭바, PC에서는 상단 메뉴를 씁니다. 화면 좌우 여백은 좁은 화면 16px, 600px 이상 24px, 1200px 이상 32px입니다. 320px 폭부터 가로 스크롤 없이 동작하고, 터치 영역은 44px 이상, 입력창은 16px(iOS 확대 방지)이며 노치·홈 인디케이터 안전 영역을 반영합니다.
 
 - 시작 고지·동의 → 자녀 등록(별칭·나이·알레르기 26종 + 기타 직접 등록, 최대 6명). 26종은 현행 표시 의무 22종과 2028-01-01 의무 표시 예정 4종(참깨·들깨·아몬드·캐슈너트)이며 화면에서는 한 목록으로 보여 줍니다. 선택 개수(‘선택한 알레르기: N종’)를 표시합니다
 - 홈: 제품명 검색 또는 쿠팡 링크 붙여넣기, 우리 아이, 최근 확인 제품, 최근 회수
@@ -95,7 +97,8 @@ AWS_PROFILE=ahpu scripts/deploy-demo-s3.sh
 ## 구조
 
 ```text
-public/                     보호자 앱(index.html·app.js·styles.css), 데모(demo.*), 공용 카탈로그(catalog.js)
+public/                     보호자 앱(index.html·app.js·styles.css), 공통 토큰(tokens.css), 데모(demo.*), 공용 카탈로그(catalog.js)
+DESIGN.md                   레이아웃·간격·컴포넌트 디자인 규격
 src/server.js               HTTP API 및 정적 파일 허용 목록
 src/model.js                도메인 데이터 계약 (JSDoc)
 src/matching.js             보수적인 제품 연결 규칙

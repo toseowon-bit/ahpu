@@ -17,6 +17,7 @@ test('마케팅 랜딩(/landing)은 브랜드 히어로와 외부 자산 없는 
     ['/landing.html', 'text/html'],
     ['/landing.js', 'text/javascript'],
     ['/landing.css', 'text/css'],
+    ['/tokens.css', 'text/css'],
   ]) {
     const r = await fetch(base + path);
     assert.equal(r.status, 200, path);
@@ -25,6 +26,7 @@ test('마케팅 랜딩(/landing)은 브랜드 히어로와 외부 자산 없는 
   const html = await (await fetch(base + '/landing')).text();
   assert.match(html, /어푸/);
   assert.match(html, /우리 아이 기준으로/);
+  assert.match(html, /tokens\.css/);
   assert.match(html, /landing\.css/);
   assert.match(html, /landing\.js/);
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/);
@@ -75,19 +77,27 @@ test('vercel.json은 landing.ahpu.kr 루트를 정적 index.html보다 먼저 /l
 });
 
 test('앱(/)과 데모(/demo)는 랜딩과 같은 디자인 토큰·서체를 쓰고 Toss 표기가 없다', async () => {
+  const tokensCss = readFileSync(new URL('../public/tokens.css', import.meta.url), 'utf8');
   const landingCss = readFileSync(new URL('../public/landing.css', import.meta.url), 'utf8');
+  assert.match(tokensCss, /--blue:\s*#1f6bff/, 'tokens.css 포인트 색');
+  assert.match(tokensCss, /--space-200:\s*16px/);
+  assert.match(tokensCss, /--touch:\s*44px/);
+  assert.doesNotMatch(landingCss, /:root\s*\{/, 'landing.css는 토큰을 다시 정의하지 않는다');
+  assert.match(landingCss, /var\(--/, 'landing.css 토큰 사용');
   for (const [page, cssFile] of [['/', 'styles.css'], ['/demo', 'demo.css']]) {
     const r = await fetch(base + page);
     assert.equal(r.status, 200, page);
     const html = await r.text();
     assert.doesNotMatch(html, /toss/i, page);
+    assert.match(html, /href="\/tokens\.css"/, `${page} 토큰`);
     assert.match(html, new RegExp(`href="/${cssFile.replace('.', '\\.')}"`));
     assert.match(html, /class="site-footer"/, `${page} 푸터`);
     assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/);
     assert.doesNotMatch(html, /<style|\sstyle=/);
     const css = readFileSync(new URL(`../public/${cssFile}`, import.meta.url), 'utf8');
     assert.doesNotMatch(css, /toss/i, cssFile);
-    assert.match(css, /--blue:#1f6bff/, `${cssFile} 포인트 색`);
+    assert.doesNotMatch(css, /:root\s*\{/, `${cssFile}는 토큰을 다시 정의하지 않는다`);
+    assert.match(css, /var\(--/, `${cssFile} 토큰 사용`);
     for (const f of ['noto-sans-kr-400', 'noto-sans-kr-900', 'outfit-700', 'outfit-800']) {
       assert.ok(css.includes(`/fonts/${f}.woff2`), `${cssFile} → ${f}`);
       assert.ok(landingCss.includes(`/fonts/${f}.woff2`));
